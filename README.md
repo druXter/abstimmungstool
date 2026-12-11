@@ -870,6 +870,29 @@ Live-Steuerung (`<Zeitplan>/admin/events/<id>/live`), die in der Sitzungsleitung
 Zeitplan die Adresse dieses Tools in seinem `LIVE_EMBED_ORIGINS` erlauben; bedienen kann sie, wer im Zeitplan
 angemeldet ist und das Event steuern darf (klappt eingebettet, weil alle Tools unter derselben Website laufen).
 
+**Live-Ticker** (braucht `TICKER_BASE_URL`, zum Melden zusätzlich `TICKER_SECRET`; sonst fehlt der Abschnitt bzw. das
+Feld): Unter „Einrichtung → Live-Ticker“ trägt die Sitzungsleitung bis zu fünf Ticker ein (Link aus deren Verwaltung,
+`<Ticker>/admin/ticker/<id>`); der Ticker trägt umgekehrt unter „Quellen“ den Link dieser Sitzungsleitung ein. Erst
+wenn beide Seiten eingetragen sind, nimmt er etwas an. Gemeldet wird über den Vertrag `ticker-event` aus suite-kit
+(`app/lib/ticker.ts`, nach der Antwort in `after()`, 5 Sekunden, ohne Wiederholung):
+
+| Wann | Art | Daten |
+| --- | --- | --- |
+| Abstimmung gestartet | `vote-opened` | Titel, geheim ja/nein |
+| Abstimmung geschlossen (einzeln oder mit „Sitzung beenden“) | `vote-closed` | Titel, **Summen je Option**, Abstimmende, Mehrheitsregel und Ergebnis |
+| Beschlussfähigkeit wechselt | `quorum` | anwesend, nötig, beschlussfähig ja/nein |
+| Abstimmung gelöscht | `retract` | nimmt Beginn und Ergebnis im Ticker zurück |
+
+Namen gehen nie hinaus, auch nicht bei namentlichen Abstimmungen - ein Ticker ist öffentlich und dauerhaft. Die
+Beschlussfähigkeit meldet rsvp-app nicht von sich aus; jede Ansicht, die die Anwesenheit ohnehin abfragt
+(Sitzungsleitung, Mitglieder, Tafel), vergleicht den Stand mit `Assembly.tickerQuorumMet` und meldet einen Wechsel
+genau einmal. Der erste Stand wird nur gemeldet, wenn die Sitzung schon beschlussfähig ist.
+
+Dazu optional ein **Link des Tickers für die Tafel** (seine Adresse oder sein Tafel-Link): Die Tafel zeigt dann eine
+Spalte „Ticker“ mit den drei neuesten Beiträgen als schlichten Text, gelesen über den Polling-Endpunkt des Tickers
+(`<Ticker>/api/view/<slug>?k=…`, 5 Sekunden zwischengespeichert, nichts gespeichert). Die Tafel nutzt Uhr und Wake Lock
+aus `suite-kit/ui` (`BoardClock`, `useWakeLock`): Beamer und Saal-Bildschirm bleiben an.
+
 **Protokoll im Zeitplan-Rückblick:** Gibt der verknüpfte Termin in rsvp-app die Beschlüsse frei, fragt rsvp-app sie
 beim Öffnen des Rückblicks im Zeitplan hier ab (`POST /api/assembly/decisions`, Nachricht `assembly-decisions`, Antwort
 `assembly-decisions-result`, beides signiert) - beantwortet nur für den Termin, mit dem die Sitzung verknüpft ist. Es

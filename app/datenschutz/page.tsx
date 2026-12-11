@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -218,6 +218,15 @@ export default function DatenschutzPage() {
             Anwesende und Beschlussfähigkeit, laufende Abstimmungen (nur die Zahl der Stimmen), Ergebnisse nach dem
             Schließen - bei namentlichen Abstimmungen mit Namen - und die Rednerliste mit Namen. Die Tagesordnung holen
             wir aus der Zeitplan-Anwendung über deren öffentliche Ansicht; dabei werden keine Daten über dich übermittelt.
+          </p>
+          <p className="mt-2">
+            <strong>Live-Ticker:</strong> Verknüpft die Sitzungsleitung die Sitzung mit einem Live-Ticker der
+            Anwendung <em>Ticker</em>, melden wir ihm, wenn eine Abstimmung beginnt (Titel, geheim oder namentlich), ihr
+            Ergebnis (Titel, Stimmen je Option als Summen, Zahl der Abstimmenden, Mehrheitsregel und ob angenommen) und
+            wenn die Sitzung beschlussfähig wird oder es nicht mehr ist (Zahl der Anwesenden und der nötigen). Der Ticker
+            veröffentlicht daraus Beiträge. <strong>Namen übermitteln wir dabei nie</strong>, auch nicht bei
+            namentlichen Abstimmungen. Zeigt die Tafel eine Spalte mit dem Ticker, holen wir dessen neueste Beiträge
+            über seine öffentliche Ansicht; dabei werden keine Daten über dich übermittelt.
           </p>
           <p className="mt-2">
             Geben die Veranstalter*innen es beim Termin in rsvp-app frei, übermitteln wir rsvp-app auf Anfrage die

@@ -9,6 +9,8 @@ import VerdictLine from '../../verdict'
 import { fetchRoster } from '../../../lib/assembly-coupling'
 import { quorumState, speakerOrder } from '../../../lib/assembly'
 import { agendaClock, fetchAgenda } from '../../../lib/timeline'
+import { fetchTickerColumn, trackQuorum } from '../../../lib/ticker'
+import { after } from 'next/server'
 import LiveRefresh from '../../live-refresh'
 import Clock from './clock'
 
@@ -31,7 +33,8 @@ function keyMatches(stored: string | null, given: string | string[] | undefined)
  * Tafel einer Sitzung (docs/KONZEPT-SITZUNG.md Abschnitt 7) für Beamer, Gästemonitor und Gäste ohne Stimmrecht: nur mit
  * dem Tafel-Link (?k=…, Assembly.boardKey), ohne Anmeldung. Zeigt, was auch Mitglieder sehen: Tagesordnung aus dem
  * Zeitplan, Beschlussfähigkeit, laufende Abstimmungen mit der Zahl der Stimmen (kein Zwischenstand), Ergebnisse nach
- * dem Schließen - bei namentlichen Abstimmungen mit Namen - und die Rednerliste. Aktualisiert sich selbst.
+ * dem Schließen - bei namentlichen Abstimmungen mit Namen - und die Rednerliste, optional die neuesten Beiträge eines
+ * Live-Tickers. Aktualisiert sich selbst.
  */
 export default async function AssemblyBoardPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ k?: string | string[] }> }) {
   const { id } = await params
@@ -45,8 +48,9 @@ export default async function AssemblyBoardPage({ params, searchParams }: { para
   })
   if (!assembly || !keyMatches(assembly.boardKey, k)) notFound()
 
-  const [roster, agenda] = await Promise.all([fetchRoster(assembly), fetchAgenda(assembly.timelineUrl)])
+  const [roster, agenda, ticker] = await Promise.all([fetchRoster(assembly), fetchAgenda(assembly.timelineUrl), fetchTickerColumn(assembly.tickerViewUrl)])
   const quorum = quorumState(assembly, roster)
+  after(() => trackQuorum(assembly, quorum))
   const open = assembly.polls.filter(p => !p.closedAt).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   const closed = assembly.polls.filter(p => p.closedAt).slice(0, 1 + EARLIER_RESULTS)
   const voterCounts = new Map((await prisma.vote.groupBy({ by: ['pollId', 'voterKey'], where: { pollId: { in: open.map(p => p.id) } } }))
@@ -77,7 +81,7 @@ export default async function AssemblyBoardPage({ params, searchParams }: { para
             )}
             {assembly.closedAt && <p className="text-amber-300">Die Sitzung ist beendet.</p>}
           </div>
-          <Clock />
+          <Clock timezone={agenda?.timezone} />
         </header>
 
         {agenda?.announcement && <p className="rounded-xl bg-amber-400 px-[2vw] py-[1.5vh] font-semibold text-slate-950">📣 {agenda.announcement}</p>}
@@ -98,6 +102,25 @@ export default async function AssemblyBoardPage({ params, searchParams }: { para
                         </li>
                       )
                     })}
+                  </ol>
+                )}
+              </section>
+            )}
+
+            {ticker && (
+              <section aria-labelledby="board-ticker">
+                <h2 id="board-ticker" className="mb-[1vh] text-[0.8em] font-bold uppercase tracking-wide text-sky-300">Ticker</h2>
+                {ticker.posts.length === 0 ? <p className="text-slate-400">Noch keine Beiträge.</p> : (
+                  <ol className="space-y-[1.2vh]" data-testid="board-ticker">
+                    {ticker.posts.map(post => (
+                      <li key={post.id} className={`text-[0.85em] ${post.important ? 'font-semibold text-amber-200' : 'text-slate-200'}`}>
+                        <p className="line-clamp-3">
+                          <span className="mr-[0.8vw] tabular-nums text-sky-300">{agendaClock(post.at, agenda?.timezone ?? 'Europe/Berlin')}</span>
+                          {post.text}
+                        </p>
+                        {post.author && <span className="block text-[0.75em] text-slate-400">{post.author}</span>}
+                      </li>
+                    ))}
                   </ol>
                 )}
               </section>

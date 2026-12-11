@@ -5,6 +5,7 @@ import { startPushServer } from './push-server'
 import { startRsvpServer } from './rsvp-server'
 import { startZeitplanServer } from './zeitplan-server'
 import { startAiServer } from './ai-server'
+import { startTickerServer } from './ticker-server'
 import { rmSync } from 'node:fs'
 import { BASE_URL } from '../../playwright.config'
 
@@ -12,7 +13,7 @@ import { BASE_URL } from '../../playwright.config'
  * Läuft nach dem Start des Servers (dessen Befehl hat die Datenbank bereits frisch angelegt).
  * Startet die Test-Doppel anderer Tools der Suite (tests/e2e/suite-server.ts) und einen
  * Mail- und einen Push-Dienst sowie rsvp-app (tests/e2e/mail-server.ts, push-server.ts,
- * rsvp-server.ts) und OpenAI (ai-server.ts); die
+ * rsvp-server.ts), OpenAI (ai-server.ts) und den Live-Ticker (ticker-server.ts); die
  * zurückgegebene Funktion beendet sie am Ende.
  */
 export default async function globalSetup() {
@@ -27,10 +28,11 @@ export default async function globalSetup() {
   const rsvpServer = await startRsvpServer()
   const zeitplanServer = await startZeitplanServer()
   const aiServer = await startAiServer()
+  const tickerServer = await startTickerServer()
   await prisma.user.deleteMany()
   await prisma.loginThrottle.deleteMany()
   await prisma.$disconnect()
   return async () => {
-    for (const server of [...suiteServers, mailServer, pushServer, rsvpServer, zeitplanServer, aiServer]) await new Promise<void>(resolve => server.close(() => resolve()))
+    for (const server of [...suiteServers, mailServer, pushServer, rsvpServer, zeitplanServer, aiServer, tickerServer]) await new Promise<void>(resolve => server.close(() => resolve()))
   }
 }

@@ -1,10 +1,11 @@
 'use server'
 
 // Sitzungen (Idee L7, docs/KONZEPT-SITZUNG.md): anlegen, Einstellungen, schnelle Abstimmungen, Rednerliste,
-// Anwesenheit (Sitzungsleitung und selbst), Zeitplan und Tafel, Verknüpfung mit rsvp-app lösen, teilen, löschen. Jede
-// verwaltende Action prüft die Rechte über getAssemblyLevel.
+// Anwesenheit (Sitzungsleitung und selbst), Zeitplan, Tafel und Live-Ticker, Verknüpfung mit rsvp-app lösen, teilen,
+// löschen. Jede verwaltende Action prüft die Rechte über getAssemblyLevel.
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
+import { Prisma } from '@prisma/client'
 import { prisma } from './lib/prisma'
 import { generateToken, getCurrentUser, requireUser } from './lib/auth'
 import { canCreatePolls } from './lib/permissions'
@@ -15,6 +16,10 @@ import {
 } from './lib/assembly'
 import { parseTimelineLiveUrl, parseTimelineUrl } from './lib/timeline'
 import { parseMajorityRule } from './lib/majority'
+import {
+  linkedTickerIds, MAX_TICKERS, notifyPollsClosed, notifyTickers, parseTickerLinks, parseTickerViewUrl, tickerConfig, tickerOrigin, voteDeletedEvents,
+  voteOpenedEvent
+} from './lib/ticker'
 
 const MAX_POLL_TITLE = 200
 const MAX_OPTIONS = 25
@@ -61,7 +66,10 @@ export async function updateAssembly(formData: FormData) {
   const assembly = await manageableAssembly(formString(formData, 'assemblyId', 50), 'moderator')
   if (!assembly) return
   const title = formString(formData, 'title', MAX_ASSEMBLY_TITLE) || assembly.title
-  await prisma.assembly.update({ where: { id: assembly.id }, data: { title, ...readSettings(formData), version: { increment: 1 } } })
+  const settings = readSettings(formData)
+  // Anderes Quorum: Der Ticker bekommt den Stand danach als neuen ersten Stand (app/lib/ticker.ts trackQuorum).
+  const quorumReset = settings.quorum !== assembly.quorum ? { tickerQuorumMet: null } : {}
+  await prisma.assembly.update({ where: { id: assembly.id }, data: { title, ...settings, ...quorumReset, version: { increment: 1 } } })
   revalidatePath(`/sitzung/${assembly.id}`)
   redirect(manageUrl(assembly.id, 'gespeichert=1'))
 }
@@ -85,13 +93,14 @@ export async function createAssemblyPoll(formData: FormData) {
   // Mehrheitsregel nur für Ja/Nein/Enthaltung - eine Wahl hat keine (Personenwahlen bewusst nicht, Idee L33)
   const majority = kind === 'yesno' ? parseMajorityRule(formString(formData, 'majority', 30)) : null
 
-  await prisma.poll.create({
+  const poll = await prisma.poll.create({
     data: {
       title, ownerId: assembly.ownerId, assemblyId: assembly.id, voterIdentity: 'ASSEMBLY', secretBallot: secret, showVoterNames: !secret,
       allowMultipleChoices: multiple, resultsVisibility: 'AFTER_CLOSE', assemblyMajority: majority,
       options: { create: labels.map((label, position) => ({ label, position })) }
     }
   })
+  notifyTickers(assembly, [voteOpenedEvent(poll, poll.createdAt)])
   await bumpAssembly(assembly.id)
   revalidatePath(`/sitzung/${assembly.id}`)
   redirect(manageUrl(assembly.id, 'abstimmung=1'))
@@ -101,13 +110,18 @@ export async function createAssemblyPoll(formData: FormData) {
  * Schließt eine Abstimmung der Sitzung und hält fest, wie viele anwesend waren, ob die Sitzung beschlussfähig war und
  * wie viele Mitglieder sie hat (für Mehrheiten "der Mitglieder": die Zahl aus den Einstellungen, sonst die Zusagen).
  */
-async function closeWithSnapshot(assembly: { id: string; rsvpEventId: string | null; quorum: number | null; memberCount: number | null }, pollIds: string[]) {
+async function closeWithSnapshot(
+  assembly: { id: string; rsvpEventId: string | null; quorum: number | null; memberCount: number | null; tickerLinks: Prisma.JsonValue },
+  pollIds: string[]
+) {
   if (pollIds.length === 0) return
   const state = quorumState(assembly, await fetchRoster(assembly, { fresh: true }))
+  const closedAt = new Date()
   await prisma.poll.updateMany({
     where: { id: { in: pollIds }, assemblyId: assembly.id, closedAt: null },
-    data: { closedAt: new Date(), assemblyPresent: state.present, assemblyQuorum: assembly.quorum, assemblyQuorumMet: state.met, assemblyMembers: assembly.memberCount ?? state.members }
+    data: { closedAt, assemblyPresent: state.present, assemblyQuorum: assembly.quorum, assemblyQuorumMet: state.met, assemblyMembers: assembly.memberCount ?? state.members }
   })
+  notifyPollsClosed(assembly, pollIds, closedAt)
 }
 
 export async function closeAssemblyPoll(formData: FormData) {
@@ -129,6 +143,7 @@ export async function deleteAssemblyPoll(formData: FormData) {
     prisma.pollOption.deleteMany({ where: { pollId: poll.id } }),
     prisma.poll.delete({ where: { id: poll.id } })
   ])
+  notifyTickers(assembly, voteDeletedEvents(poll.id, new Date()))
   await bumpAssembly(assembly.id)
   revalidatePath(`/sitzung/${assembly.id}`)
   redirect(manageUrl(assembly.id))
@@ -320,3 +335,35 @@ export async function updateAssemblyBoard(formData: FormData) {
   redirect(manageUrl(assembly.id, `${off ? 'tafelAus' : 'tafel'}=1#tafel`))
 }
 
+
+// --- Live-Ticker -----------------------------------------------------------------------------------------------------
+
+/**
+ * Live-Ticker (app/lib/ticker.ts): Links der Ticker, die Meldungen bekommen (einer je Zeile, aus deren Verwaltung),
+ * und der Link eines Tickers für die Spalte auf der Tafel. Leer = keiner.
+ */
+export async function updateAssemblyTicker(formData: FormData) {
+  const assembly = await manageableAssembly(formString(formData, 'assemblyId', 50), 'moderator')
+  if (!assembly) return
+  const config = tickerConfig()
+  const origin = tickerOrigin()
+  if (!origin) redirect(manageUrl(assembly.id, 'fehler=ticker-aus#ticker'))
+  const links = formText(formData, 'tickerUrls', 3000)
+  let ids = linkedTickerIds(assembly.tickerLinks)
+  if (config) {
+    const parsed = parseTickerLinks(links, config.origin)
+    if ('invalid' in parsed) redirect(manageUrl(assembly.id, 'fehler=ticker-link#ticker'))
+    if (parsed.ids.length > MAX_TICKERS) redirect(manageUrl(assembly.id, 'fehler=ticker-viele#ticker'))
+    ids = parsed.ids
+  }
+  const viewUrl = parseTickerViewUrl(formString(formData, 'tickerViewUrl', 1000))
+  if (viewUrl === undefined) redirect(manageUrl(assembly.id, 'fehler=ticker-spalte#ticker'))
+  const added = ids.some(id => !linkedTickerIds(assembly.tickerLinks).includes(id))
+  await prisma.assembly.update({
+    where: { id: assembly.id },
+    // Neuer Ticker: Er bekommt die Beschlussfähigkeit beim nächsten Stand wie zu Beginn (trackQuorum).
+    data: { tickerLinks: ids.length > 0 ? { tickerIds: ids } : Prisma.DbNull, tickerViewUrl: viewUrl, ...(added ? { tickerQuorumMet: null } : {}), version: { increment: 1 } }
+  })
+  revalidatePath(`/sitzung/${assembly.id}`)
+  redirect(manageUrl(assembly.id, 'ticker=1#ticker'))
+}

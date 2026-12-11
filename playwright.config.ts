@@ -3,6 +3,7 @@ import { SUITE_TOOLS, TEST_SUITE_IDPS } from './tests/e2e/suite-server'
 import { MAIL_PORT } from './tests/e2e/mail-server'
 import { RSVP_ORIGIN } from './tests/e2e/rsvp-server'
 import { ZEITPLAN_ORIGIN } from './tests/e2e/zeitplan-server'
+import { TEST_TICKER_SECRET, TICKER_ORIGIN } from './tests/e2e/ticker-server'
 import { AI_KEY, AI_PORT } from './tests/e2e/ai-server'
 import { createECDH, createHash } from 'node:crypto'
 
@@ -56,6 +57,9 @@ const SERVER_ENV: Record<string, string> = {
   RSVP_APP_BASE_URL: RSVP_ORIGIN,
   // Zeitplan (Tagesordnung der Sitzungen): Test-Doppel aus tests/e2e/zeitplan-server.ts.
   ZEITPLAN_BASE_URL: ZEITPLAN_ORIGIN,
+  // Live-Ticker (app/lib/ticker.ts): Test-Doppel aus tests/e2e/ticker-server.ts
+  TICKER_SECRET: TEST_TICKER_SECRET,
+  TICKER_BASE_URL: TICKER_ORIGIN,
   // Mailversand an den Test-Mailserver (tests/e2e/mail-server.ts): ohne TLS, ohne Anmeldung.
   SMTP_HOST: '127.0.0.1',
   SMTP_PORT: String(MAIL_PORT),

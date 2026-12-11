@@ -196,6 +196,16 @@ Stichwahl und Losentscheid bewusst nicht).
   und die Beschlüsse für rsvp-app (optionales Feld `verdict` als Text, rsvp-app prüft es und gibt es an den
   Zeitplan-Rückblick weiter, der es ans Ende der Zeile setzt). Ältere Empfänger ignorieren das Feld.
 
+## 10. Live-Ticker (umgesetzt 2026-12-11)
+
+Konzept im Ticker (`ticker/docs/KONZEPT.md` Abschnitt 6 und 15). Die Sitzung meldet verknüpften Tickern
+(`Assembly.tickerLinks`, bis zu fünf, Verknüpfung auf beiden Seiten) über den Vertrag `ticker-event` aus suite-kit
+v0.19.0: `vote-opened`, `vote-closed` (nur Summen je Option, Regel und Ergebnis) und `quorum` bei jedem Wechsel; das
+Löschen einer Abstimmung nimmt beides zurück (`retract`). Beschlussfähigkeit erkennt jede Ansicht, die die Anwesenheit
+ohnehin abfragt, gegen `Assembly.tickerQuorumMet` (bedingte Änderung, damit nur eine meldet). Die Tafel zeigt optional
+die drei neuesten Beiträge eines Tickers (`Assembly.tickerViewUrl`, gelesen wie die Tagesordnung) und hat Uhr und Wake
+Lock aus `suite-kit/ui`.
+
 ## Datenschutz
 
 rsvp-app gibt nur Pseudonym und Namen der Zusage weiter, keine E-Mail. Die Anwesenheitsliste mit den Namen aller
@@ -203,4 +213,4 @@ Zusagen bekommt nur die Sitzungsleitung angezeigt; das Abstimmungstool speichert
 bei namentlichen Abstimmungen (wie die Mitgliederansicht) und in der Rednerliste. Das Abstimmungstool speichert Mitglieder mit
 Namen, solange es die Sitzung gibt; geheime Stimmen lassen sich keinem Mitglied zuordnen. Fürs Protokoll gehen Namen
 nur bei namentlichen Abstimmungen und nur mit Freigabe des Termins an den Zeitplan, der sie nur anzeigt. Alle drei
-Datenschutzerklärungen beschreiben das.
+Datenschutzerklärungen beschreiben das. An einen Live-Ticker gehen nie Namen, nur Titel und Summen.

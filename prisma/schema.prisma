@@ -843,6 +843,11 @@ model Assembly {
   // der Live-Steuerung, die die Sitzungsleitung eingebettet bedient.
   timelineUrl      String?
   timelineLiveUrl  String?
+  // Live-Ticker (app/lib/ticker.ts): verknüpfte Ticker ({ tickerIds: [...] }), die Meldungen bekommen; Link eines
+  // Tickers für die Spalte auf der Tafel; zuletzt gemeldete Beschlussfähigkeit (gemeldet wird nur ein Wechsel).
+  tickerLinks      Json?
+  tickerViewUrl    String?
+  tickerQuorumMet  Boolean?
   // Steigt bei jeder Änderung, die Mitglieder sehen (Abstimmung geöffnet/geschlossen, Rednerliste) - die Ansichten
   // laden daran neu (app/api/sitzung/[id]/stand).
   version          Int               @default(0)

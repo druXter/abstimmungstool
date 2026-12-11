@@ -7,9 +7,11 @@ import { loadResult, loadVoterNames } from '../../../lib/results'
 import { fetchAttendance, fetchRoster } from '../../../lib/assembly-coupling'
 import { getAssemblyLevel, quorumState, SPEAKER_KIND_LABEL, speakerOrder } from '../../../lib/assembly'
 import { fetchAgenda, onTimelineOrigin, zeitplanOrigin } from '../../../lib/timeline'
+import { after } from 'next/server'
+import { linkedTickerIds, MAX_TICKERS, tickerAdminUrl, tickerConfig, tickerOrigin, trackQuorum } from '../../../lib/ticker'
 import {
   closeAssembly, closeAssemblyPoll, createAssemblyPoll, deleteAssembly, deleteAssemblyPoll, manageSpeaker, shareAssembly, unlinkAssembly,
-  unshareAssembly, updateAssembly, updateAssemblyBoard, updateAssemblyTimeline
+  unshareAssembly, updateAssembly, updateAssemblyBoard, updateAssemblyTicker, updateAssemblyTimeline
 } from '../../../assembly-actions'
 import { Badge, buttonClass, ButtonLink, Card, hintClass, inputClass, labelClass, Main, PageHeader, SettingsSection, Stat, CopyableField, ConfirmForm, Notice, SubmitButton } from '../../../ui/kit'
 import AssemblySettingsFields from '../../settings-fields'
@@ -31,7 +33,8 @@ const NOTICES: Record<string, { tone: 'success' | 'error' | 'info'; text: string
   geteilt: { tone: 'success', text: 'Freigegeben.' },
   zeitplan: { tone: 'success', text: 'Zeitplan gespeichert.' },
   tafel: { tone: 'success', text: 'Neuer Tafel-Link erzeugt - ein bisheriger gilt nicht mehr.' },
-  tafelAus: { tone: 'info', text: 'Die Tafel ist abgeschaltet.' }
+  tafelAus: { tone: 'info', text: 'Die Tafel ist abgeschaltet.' },
+  ticker: { tone: 'success', text: 'Live-Ticker gespeichert. Ein Ticker nimmt Meldungen an, sobald dort unter „Quellen“ diese Sitzung eingetragen ist.' }
 }
 const ERRORS: Record<string, string> = {
   titel: 'Bitte gib einen Titel für die Abstimmung ein.',
@@ -40,7 +43,11 @@ const ERRORS: Record<string, string> = {
   owner: 'Diese Person besitzt die Sitzung bereits.',
   'zeitplan-aus': 'Der Zeitplan ist hier nicht eingerichtet (ZEITPLAN_BASE_URL).',
   'zeitplan-link': 'Tagesordnung: Erwartet wird der Link der Gästeansicht oder der Tafel aus dem Zeitplan.',
-  'zeitplan-live': 'Live-Steuerung: Erwartet wird der Link der Live-Steuerung aus dem Zeitplan (…/admin/events/…/live).'
+  'zeitplan-live': 'Live-Steuerung: Erwartet wird der Link der Live-Steuerung aus dem Zeitplan (…/admin/events/…/live).',
+  'ticker-aus': 'Der Live-Ticker ist hier nicht eingerichtet (TICKER_BASE_URL).',
+  'ticker-link': 'Live-Ticker: Erwartet wird je Zeile der Link aus der Verwaltung eines Tickers (…/admin/ticker/…).',
+  'ticker-viele': `Live-Ticker: höchstens ${MAX_TICKERS} Ticker je Sitzung.`,
+  'ticker-spalte': 'Spalte auf der Tafel: Erwartet wird die Adresse eines Tickers oder sein Tafel-Link.'
 }
 const PRESENCE_ERRORS: Record<string, string> = {
   off: 'Kein Termin in rsvp-app verknüpft.',
@@ -80,6 +87,7 @@ export default async function ManageAssemblyPage({ params, searchParams }: { par
 
   const [roster, attendance, agenda] = await Promise.all([fetchRoster(assembly), fetchAttendance(assembly), fetchAgenda(assembly.timelineUrl)])
   const quorum = quorumState(assembly, roster)
+  after(() => trackQuorum(assembly, quorum))
   const open = assembly.polls.filter(p => !p.closedAt)
   const closed = assembly.polls.filter(p => p.closedAt)
   const voterCounts = new Map((await prisma.vote.groupBy({ by: ['pollId', 'voterKey'], where: { pollId: { in: open.map(p => p.id) } } }))
@@ -94,6 +102,8 @@ export default async function ManageAssemblyPage({ params, searchParams }: { par
   const error = ERRORS[query.fehler ?? ''] ?? ERRORS[query.teilenFehler ?? '']
   const presenceError = PRESENCE_ERRORS[query.anwesenheit ?? '']
   const timelineConfigured = !!zeitplanOrigin()
+  const ticker = tickerConfig()
+  const tickerIds = linkedTickerIds(assembly.tickerLinks)
 
   return (
     <Main width="full">
@@ -318,6 +328,35 @@ export default async function ManageAssemblyPage({ params, searchParams }: { par
                   <p className={hintClass}>Die Adresse der Live-Steuerung im Zeitplan. Bedienen kann sie hier nur, wer im Zeitplan angemeldet ist und das Event steuern darf.</p>
                 </div>
                 <SubmitButton inline>Zeitplan speichern</SubmitButton>
+              </form>
+            </SettingsSection>
+          )}
+
+          {tickerOrigin() && (
+            <SettingsSection id="ticker" title="Live-Ticker" open={!!query.ticker || (query.fehler ?? '').startsWith('ticker')}
+              marker={tickerIds.length > 0 || assembly.tickerViewUrl ? 'green' : 'gray'}
+              summary={[tickerIds.length > 0 ? `meldet an ${tickerIds.length}` : null, assembly.tickerViewUrl ? 'Spalte auf der Tafel' : null].filter(Boolean).join(' · ') || 'aus'}
+              description="Ein Live-Ticker begleitet die Sitzung öffentlich. Die Sitzung meldet ihm, wenn eine Abstimmung beginnt, ihr Ergebnis und wenn die Beschlussfähigkeit wechselt - Ergebnisse nur als Summen, auch bei namentlichen Abstimmungen, nie Namen.">
+              <form action={updateAssemblyTicker} className="space-y-4">
+                {hidden}
+                {ticker && (
+                  <div>
+                    <label htmlFor="ticker-urls" className={labelClass}>Ticker, die Meldungen bekommen (einer je Zeile)</label>
+                    <textarea id="ticker-urls" name="tickerUrls" rows={2} defaultValue={tickerIds.map(id => tickerAdminUrl(ticker.origin, id)).join('\n')}
+                      placeholder={`${ticker.origin}/admin/ticker/…`} className={inputClass} />
+                    <p className={hintClass}>
+                      Link aus der Verwaltung des Tickers. Dort unter „Quellen“ umgekehrt diesen Link eintragen:{' '}
+                      <code className="select-all break-all" data-testid="assembly-own-link">{`${baseUrl()}/sitzung/${assembly.id}/verwalten`}</code>.
+                      Erst wenn beide Seiten eingetragen sind, kommt etwas an.
+                    </p>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="ticker-view" className={labelClass}>Spalte „Ticker“ auf der Tafel</label>
+                  <input id="ticker-view" name="tickerViewUrl" type="url" defaultValue={assembly.tickerViewUrl ?? ''} placeholder={`${tickerOrigin()}/…`} className={inputClass} />
+                  <p className={hintClass}>Adresse des Tickers, bei Tickern mit Zugangscode, nur fürs Team oder nur eingebettet sein Tafel-Link. Die Tafel zeigt dann die drei neuesten Beiträge.</p>
+                </div>
+                <SubmitButton inline>Live-Ticker speichern</SubmitButton>
               </form>
             </SettingsSection>
           )}

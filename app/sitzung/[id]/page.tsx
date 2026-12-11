@@ -10,6 +10,8 @@ import VerdictLine from '../verdict'
 import { fetchRoster } from '../../lib/assembly-coupling'
 import { currentMember, quorumState, SPEAKER_KIND_LABEL, speakerOrder } from '../../lib/assembly'
 import { fetchAgenda } from '../../lib/timeline'
+import { trackQuorum } from '../../lib/ticker'
+import { after } from 'next/server'
 import BallotInputs from '../../[pollId]/ballot-inputs'
 import { Badge, buttonClass, Main, SubmitButton, Notice } from '../../ui/kit'
 import LiveRefresh from '../live-refresh'
@@ -75,6 +77,7 @@ export default async function AssemblyPage({ params, searchParams }: { params: P
   const canSelfCheckin = assembly.selfCheckin && !assembly.closedAt && roster.state === 'ok' && roster.checkin
   const blockText = (block: string) => (block === 'assembly-absent' && canSelfCheckin ? ABSENT_SELF : BLOCK_TEXT[block])
   const quorum = quorumState(assembly, roster)
+  after(() => trackQuorum(assembly, quorum))
   const present = roster.state === 'ok' && roster.present.has(member.sub)
   const open = assembly.polls.filter(p => !p.closedAt)
   const closed = assembly.polls.filter(p => p.closedAt)
