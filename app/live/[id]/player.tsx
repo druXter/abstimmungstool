@@ -6,12 +6,12 @@ import type { LiveView } from '../../lib/live'
 import { answerLive, type LiveAnswerInput } from '../../live-actions'
 import { useCountdown, useLiveView } from '../use-live-view'
 import { ANSWER_STYLES, AnswerShape } from '../shapes'
-import { EstimateSummary, formatDe, QuestionImage, WordCloud } from '../displays'
+import { EstimateSummary, formatDe, QuestionImage, RankingList, WordCloud } from '../displays'
 
 /**
  * Ansicht der Teilnehmenden (Handy): warten, antworten, danach das eigene Ergebnis. Je nach Art:
  * farbige Knöpfe wie auf der Leinwand (Auswahl), Knöpfe zum An-/Abwählen und Abschicken
- * (Mehrfachauswahl), Zahlenfeld (Schätzfrage) oder Textfeld (Wortwolke, Freitext). Die Frage steht klein
+ * (Mehrfachauswahl), der Reihe nach antippen (Rangfolge), Zahlenfeld (Schätzfrage) oder Textfeld (Wortwolke, Freitext). Die Frage steht klein
  * mit, damit man auch ohne Blick nach vorn antworten kann.
  */
 export default function Player({ sessionId, initial }: { sessionId: string; initial: LiveView }) {
@@ -79,7 +79,7 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
           answered ? (
             <div className="text-center space-y-4">
               {myIds.length > 0 && (
-                <div className="flex justify-center gap-2">
+                <div className="flex justify-center gap-2" aria-label={q.kind === 'RANKING' ? 'Deine Reihenfolge' : undefined}>
                   {myIds.map(id => {
                     const i = q.answers.findIndex(a => a.id === id)
                     return i < 0 ? null : (
@@ -135,6 +135,49 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
                 </button>
               )}
 
+              {q.kind === 'RANKING' && (
+                <div className="space-y-3">
+                  <p className="text-sm text-gray-300">
+                    {q.quiz ? 'Tippe die Antworten in der richtigen Reihenfolge an.' : 'Tippe die Antworten in deiner Reihenfolge an - zuerst deinen Favoriten.'}
+                    {' '}Nochmal antippen nimmt eine wieder heraus.
+                  </p>
+                  <ul className="space-y-2" aria-label="Antworten">
+                    {q.answers.map((a, i) => {
+                      const place = current.ids.indexOf(a.id)
+                      return (
+                        <li key={a.id}>
+                          <button
+                            type="button" disabled={pending} aria-pressed={place >= 0}
+                            aria-label={place >= 0 ? `${a.label}, Platz ${place + 1}` : a.label}
+                            onClick={() => setCurrent({ ids: place >= 0 ? current.ids.filter(id => id !== a.id) : [...current.ids, a.id] })}
+                            className={`${ANSWER_STYLES[i % ANSWER_STYLES.length].bg} w-full rounded-lg p-3 flex items-center gap-3 text-lg font-semibold text-left active:scale-95 transition disabled:opacity-70 ${place >= 0 ? 'ring-4 ring-white' : 'opacity-80'}`}
+                          >
+                            <AnswerShape index={i} className="w-8 h-8" />
+                            <span className="grow break-words">{a.label}</span>
+                            <span className={`shrink-0 grid place-items-center w-10 h-10 rounded-full text-xl font-black ${place >= 0 ? 'bg-white text-gray-900' : 'border-2 border-white/60'}`} aria-hidden="true">
+                              {place >= 0 ? place + 1 : ''}
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <div className="flex gap-2">
+                    {current.ids.length > 0 && (
+                      <button type="button" disabled={pending} onClick={() => setCurrent({ ids: [] })} className="rounded-lg bg-white/15 px-4 py-3 font-semibold disabled:opacity-50">
+                        Zurücksetzen
+                      </button>
+                    )}
+                    <button
+                      type="button" disabled={pending || current.ids.length !== q.answers.length} onClick={() => submit({ answerIds: current.ids }, current.ids)}
+                      className="grow rounded-lg bg-white text-gray-900 font-bold text-lg py-3 disabled:opacity-50"
+                    >
+                      {current.ids.length === q.answers.length ? 'Reihenfolge abschicken' : `Noch ${q.answers.length - current.ids.length} antippen`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {q.kind === 'ESTIMATE' && (
                 <form onSubmit={e => { e.preventDefault(); if (Number.isFinite(estimateValue) && current.value.trim()) submit({ value: estimateValue }) }} className="space-y-3">
                   <label className="block">
@@ -182,9 +225,18 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
                   ? `Richtig: ${formatDe(q.estimate?.target ?? 0)}${q.unit ? ` ${q.unit}` : ''}${me.answerText ? ` - du: ${me.answerText}` : ''}`
                   : q.kind === 'TEXT'
                     ? `Richtig war: ${q.textResult?.accepted.join(' / ') ?? ''}${me.answerText ? ` - du: ${me.answerText}` : ''}`
+                  : q.kind === 'RANKING'
+                    ? `Richtig war: ${(q.ranking?.solution ?? []).map((id, i) => `${i + 1}. ${q.answers.find(a => a.id === id)?.label ?? ''}`).join(', ')}`
                     : `Richtig war: ${q.answers.filter(a => a.correct).map(a => a.label).join(q.kind === 'MULTI' ? ' + ' : ' / ')}`}
               />
             )
+          ) : q.kind === 'RANKING' ? (
+            <div className="space-y-4 text-center">
+              <p className="text-xl font-bold">{me.answered ? 'Danke für deine Reihenfolge!' : 'Keine Antwort'}</p>
+              <div className="text-left">
+                <RankingList rows={q.ranking?.rows ?? []} solution={null} compact shapeOf={id => q.answers.findIndex(a => a.id === id)} />
+              </div>
+            </div>
           ) : q.kind === 'WORDCLOUD' ? (
             <div className="space-y-4 text-center">
               <p className="text-xl font-bold">{me.answered ? 'Danke für deinen Beitrag!' : 'Keine Antwort'}</p>

@@ -17,6 +17,8 @@ export type EditorQuestion = {
   imageId: string | null
   /** Bild auf der Leinwand nach und nach aufdecken. */
   imageReveal: boolean
+  /** Rangfolge als Quiz: Die Reihenfolge der Antworten ist die Lösung. */
+  orderQuiz?: boolean
 }
 
 // Spiegeln die Grenzen aus app/lib/live.ts und app/lib/live-images.ts (die Server Action prüft selbst noch einmal).
@@ -29,6 +31,7 @@ const IMAGE_MAX_SIDE = 1600
 const KINDS: { kind: LiveQuestionKind; label: string; hint: string }[] = [
   { kind: 'CHOICE', label: 'Auswahl', hint: 'Eine Antwort wählen. Mit markierter richtiger Antwort eine Quizfrage (Punkte nach Schnelligkeit).' },
   { kind: 'MULTI', label: 'Mehrfachauswahl', hint: 'Mehrere Antworten wählen. Als Quiz zählt nur genau die richtige Kombination.' },
+  { kind: 'RANKING', label: 'Rangfolge', hint: 'Alle Antworten in die eigene Reihenfolge bringen (antippen: zuerst der Favorit). Die Leinwand zeigt die gemeinsame Rangfolge: Platz 1 von n Antworten bringt n-1 Punkte, Platz 2 n-2 usw. (Borda). Als Quiz zählt nur genau die richtige Reihenfolge.' },
   { kind: 'TEXT', label: 'Freitext', hint: 'Antwort frei eintippen (z.B. zum Bild-Rätsel). Mit richtigen Antworten eine Quizfrage: Groß-/Kleinschreibung, Akzente, Satzzeichen und kleine Tippfehler zählen nicht.' },
   { kind: 'ESTIMATE', label: 'Schätzfrage', hint: 'Eine Zahl schätzen. Mit richtigem Wert eine Quizfrage: Punkte nach Nähe, außerhalb der Toleranz keine.' },
   { kind: 'WORDCLOUD', label: 'Wortwolke', hint: 'Ein kurzer Begriff pro Person, die Leinwand zeigt eine Wortwolke. Keine Punkte; Unpassendes lässt sich dort ausblenden.' }
@@ -106,7 +109,8 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
   return (
     <div className="space-y-4">
       {questions.map((q, i) => {
-        const hasAnswers = q.kind === 'CHOICE' || q.kind === 'MULTI'
+        const hasAnswers = q.kind === 'CHOICE' || q.kind === 'MULTI' || q.kind === 'RANKING'
+        const ranking = q.kind === 'RANKING'
         return (
           <fieldset key={q.key} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 space-y-3">
             <legend className="text-sm font-medium px-1">Frage {i + 1}</legend>
@@ -167,7 +171,25 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
                         placeholder={`Antwort ${j + 1}${j < MIN_ANSWERS ? '' : ' (optional)'}`}
                         className="grow min-w-0 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 p-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900"
                       />
-                      <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap cursor-pointer">
+                      {ranking && (
+                        <span className="flex text-xs">
+                          {[-1, 1].map(delta => (
+                            <button
+                              key={delta} type="button" disabled={j + delta < 0 || j + delta >= q.answers.length}
+                              aria-label={`Antwort ${j + 1} ${delta < 0 ? 'nach oben' : 'nach unten'}`}
+                              onClick={() => update(i, prev => {
+                                const answers = [...prev.answers]
+                                ;[answers[j], answers[j + delta]] = [answers[j + delta], answers[j]]
+                                return { answers }
+                              })}
+                              className="px-1 text-blue-700 dark:text-blue-300 disabled:opacity-30"
+                            >
+                              {delta < 0 ? '↑' : '↓'}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                      <label className={`${ranking ? 'hidden' : 'flex'} items-center gap-1 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap cursor-pointer`}>
                         <input
                           type="checkbox" name={`q${i}_c${j}`} checked={a.correct}
                           onChange={e => update(i, prev => ({ answers: prev.answers.map((x, k) => (k === j ? { ...x, correct: e.target.checked } : x)) }))}
@@ -195,8 +217,22 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
                     + Antwort hinzufügen
                   </button>
                 )}
+                {ranking && (
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox" name={`q${i}_order`} checked={!!q.orderQuiz}
+                      onChange={e => update(i, () => ({ orderQuiz: e.target.checked }))}
+                      className="w-4 h-4"
+                    />
+                    Diese Reihenfolge ist die richtige (Quiz)
+                  </label>
+                )}
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {!q.answers.some(a => a.correct)
+                  {ranking
+                    ? q.orderQuiz
+                      ? 'Quizfrage, z.B. "Sortiere nach Erscheinungsjahr, das älteste zuerst": Trag die Antworten in der richtigen Reihenfolge ein (↑/↓ zum Verschieben), die Handys zeigen sie gemischt. Punkte nur für genau die richtige Reihenfolge - je schneller, desto mehr.'
+                      : 'Umfrage: Jede*r bringt alle Antworten in die eigene Reihenfolge, die Leinwand zeigt die gemeinsame Rangfolge (keine Punkte).'
+                    : !q.answers.some(a => a.correct)
                     ? 'Ohne richtige Antwort ist es eine reine Umfragefrage (keine Punkte).'
                     : q.kind === 'CHOICE' && q.answers.filter(a => a.correct).length > 1
                       ? 'Quizfrage mit mehreren richtigen Antworten: Gewählt wird nur eine, jede der markierten zählt als richtig. Sollen alle zusammen gewählt werden, nimm "Mehrfachauswahl".'

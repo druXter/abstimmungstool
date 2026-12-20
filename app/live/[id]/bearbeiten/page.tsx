@@ -53,7 +53,8 @@ export default async function EditLivePage({ params, searchParams }: { params: P
               tolerance: q.tolerance !== null ? String(q.tolerance).replace('.', ',') : '',
               unit: q.unit ?? '',
               imageId: q.imageId,
-              imageReveal: q.imageReveal
+              imageReveal: q.imageReveal,
+              orderQuiz: q.kind === 'RANKING' && q.answers.length > 0 && q.answers.every(a => a.isCorrect)
             }))}
           />
           <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-end gap-3 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border dark:border-gray-700 dark:bg-gray-900/95">

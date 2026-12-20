@@ -2,17 +2,16 @@ import { notFound, redirect } from 'next/navigation'
 import { prisma } from '../../../lib/prisma'
 import { getCurrentUser } from '../../../lib/auth'
 import { baseUrl } from '../../../lib/base-url'
-import { formatNumber, getLiveLevel, loadLiveResults } from '../../../lib/live'
+import { formatNumber, getLiveLevel, LIVE_KIND_LABELS, loadLiveResults } from '../../../lib/live'
 import { deleteLive, resetLive, shareLive, unshareLive } from '../../../live-actions'
 import QrCode from '../../../ui/qr-code'
 import { buttonClass, Card, inputClass, Stat, CopyableField, ConfirmForm, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
 import { ANSWER_STYLES, AnswerShape } from '../../shapes'
-import { EstimateSummary, QuestionImage, TextAnswerList, WordCloud } from '../../displays'
+import { EstimateSummary, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
 
 export const dynamic = 'force-dynamic'
 
-const KIND_LABELS = { CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext' } as const
 const SHARE_ERRORS: Record<string, string> = {
   unbekannt: 'Zu dieser E-Mail-Adresse gibt es kein Konto. Lade die Person zuerst unter "Konten" ein.',
   owner: 'Diese Person besitzt die Live-Runde bereits.'
@@ -110,7 +109,7 @@ export default async function ManageLivePage({
                 <h3 className="font-medium">
                   {i + 1}. {q.text}
                   <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {KIND_LABELS[q.kind]} · {q.timeLimit ? `${q.timeLimit} s` : 'ohne Zeitlimit'}{q.quiz ? ' · Quiz' : ''}{played ? ` · ${total} Antwort${total === 1 ? '' : 'en'}` : ''}
+                    {LIVE_KIND_LABELS[q.kind]} · {q.timeLimit ? `${q.timeLimit} s` : 'ohne Zeitlimit'}{q.quiz ? ' · Quiz' : ''}{played ? ` · ${total} Antwort${total === 1 ? '' : 'en'}` : ''}
                   </span>
                 </h3>
                 <QuestionImage imageId={q.imageId} className="max-h-32" />
@@ -136,6 +135,17 @@ export default async function ManageLivePage({
                       )
                     })}
                   </ul>
+                )}
+
+                {q.kind === 'RANKING' && (
+                  played ? (
+                    <RankingList rows={q.ranking} solution={q.quiz ? q.answers.map(a => a.id) : null} tone="light" />
+                  ) : (
+                    <ol className="list-decimal ml-5 text-sm space-y-0.5">
+                      {q.answers.map(a => <li key={a.id}>{a.label}</li>)}
+                      {q.quiz && <li className="list-none -ml-5 text-xs text-gray-500 dark:text-gray-400">Quiz: Diese Reihenfolge ist die Lösung, die Handys zeigen sie gemischt.</li>}
+                    </ol>
+                  )
                 )}
 
                 {q.kind === 'ESTIMATE' && (

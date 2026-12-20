@@ -1,9 +1,8 @@
 import { csvResponse } from 'suite-kit/web'
 import { prisma } from '../../../../lib/prisma'
 import { getCurrentUser } from '../../../../lib/auth'
-import { describeResponse, formatNumber, getLiveLevel, isCorrectResponse, loadLiveResults } from '../../../../lib/live'
+import { describeResponse, formatNumber, getLiveLevel, isCorrectResponse, LIVE_KIND_LABELS, loadLiveResults } from '../../../../lib/live'
 
-const KIND_LABELS = { CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext' } as const
 
 /**
  * CSV-Export einer Live-Runde für alle, die sie verwalten dürfen (getLiveLevel): je Frage die
@@ -23,19 +22,26 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   for (const [i, q] of questions.entries()) {
     const nr = String(i + 1)
     if (q.kind === 'CHOICE' || q.kind === 'MULTI') {
-      for (const a of q.answers) rows.push([nr, q.text, KIND_LABELS[q.kind], a.label, String(q.counts.get(a.id) ?? 0), a.isCorrect ? 'ja' : ''])
+      for (const a of q.answers) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], a.label, String(q.counts.get(a.id) ?? 0), a.isCorrect ? 'ja' : ''])
+    } else if (q.kind === 'RANKING') {
+      // Gemeinsame Rangfolge: Platz, Antwort mit Durchschnittsplatz, Borda-Punkte; als Quiz die richtige Position.
+      for (const [place, row] of q.ranking.entries()) {
+        const average = row.averageRank === null ? '' : ` (Ø Platz ${formatNumber(Math.round(row.averageRank * 10) / 10)})`
+        const solution = q.quiz ? `Platz ${q.answers.findIndex(a => a.id === row.id) + 1}` : ''
+        rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `${place + 1}. ${row.label}${average}`, `${row.points} Borda-Punkte`, solution])
+      }
     } else if (q.kind === 'ESTIMATE') {
       const unit = q.unit ? ` ${q.unit}` : ''
-      if (q.target !== null) rows.push([nr, q.text, KIND_LABELS[q.kind], `richtig: ${formatNumber(q.target)}${unit}`, '', 'ja'])
+      if (q.target !== null) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `richtig: ${formatNumber(q.target)}${unit}`, '', 'ja'])
       if (q.estimate) {
-        rows.push([nr, q.text, KIND_LABELS[q.kind], `Median: ${formatNumber(q.estimate.median)}${unit}`, String(q.estimate.count), ''])
-        rows.push([nr, q.text, KIND_LABELS[q.kind], `Durchschnitt: ${formatNumber(q.estimate.mean)}${unit}`, String(q.estimate.count), ''])
+        rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `Median: ${formatNumber(q.estimate.median)}${unit}`, String(q.estimate.count), ''])
+        rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `Durchschnitt: ${formatNumber(q.estimate.mean)}${unit}`, String(q.estimate.count), ''])
       }
     } else if (q.kind === 'TEXT') {
-      for (const a of q.answers.filter(a => a.isCorrect)) rows.push([nr, q.text, KIND_LABELS[q.kind], `richtig: ${a.label}`, '', 'ja'])
-      for (const w of q.textAnswers) rows.push([nr, q.text, KIND_LABELS[q.kind], w.text, String(w.count), w.correct ? (w.judged ? 'ja (gewertet)' : 'ja') : ''])
+      for (const a of q.answers.filter(a => a.isCorrect)) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `richtig: ${a.label}`, '', 'ja'])
+      for (const w of q.textAnswers) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], w.text, String(w.count), w.correct ? (w.judged ? 'ja (gewertet)' : 'ja') : ''])
     } else {
-      for (const w of q.words) rows.push([nr, q.text, KIND_LABELS[q.kind], w.text, String(w.count), ''])
+      for (const w of q.words) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], w.text, String(w.count), ''])
     }
   }
 

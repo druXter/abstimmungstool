@@ -1,4 +1,5 @@
-import type { EstimateStats, WordCount } from '../lib/live'
+import type { EstimateStats, RankingRow, WordCount } from '../lib/live'
+import { ANSWER_STYLES, AnswerShape } from './shapes'
 
 /**
  * Anzeige-Bausteine für Leinwand, Handy und Verwaltungsseite (dunkler oder heller Hintergrund
@@ -140,6 +141,70 @@ export function TextAnswerList({
             )
           })}
         </ul>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Rangfolge: gemeinsames Ergebnis nach Borda (rankingResult in app/lib/live.ts), beste zuerst, mit Balken,
+ * Durchschnittsplatz und wie oft auf Platz 1. Als Quiz (`solution` = Antwort-IDs in richtiger Reihenfolge) steht
+ * darunter die Lösung. `shapeOf` gibt die Form einer Antwort wie auf Leinwand und Handys (Index in rankingOrder).
+ */
+export function RankingList({
+  rows,
+  solution,
+  tone = 'dark',
+  shapeOf,
+  compact = false
+}: {
+  rows: RankingRow[]
+  solution: string[] | null
+  tone?: 'dark' | 'light'
+  shapeOf?: (id: string) => number
+  compact?: boolean
+}) {
+  const dark = tone === 'dark'
+  const max = Math.max(1, ...rows.map(r => r.points))
+  const label = (id: string) => rows.find(r => r.id === id)?.label ?? ''
+  const answered = rows.some(r => r.averageRank !== null)
+  return (
+    <div className="space-y-3">
+      {answered ? (
+        <ol className={compact ? 'space-y-1' : 'space-y-2'} aria-label="Gemeinsame Rangfolge">
+          {rows.map((row, place) => {
+            const shape = shapeOf?.(row.id)
+            return (
+              <li key={row.id} className={dark ? `rounded-lg bg-white/10 ${compact ? 'px-3 py-1.5' : 'px-4 py-3 text-xl md:text-2xl'}` : 'text-sm'}>
+                <div className="flex items-center gap-3">
+                  <span className={`${dark ? 'w-8' : 'w-5'} text-right font-black`}>{place + 1}.</span>
+                  {shape !== undefined && (
+                    <span className={`${ANSWER_STYLES[shape % ANSWER_STYLES.length].bg} rounded p-1`}><AnswerShape index={shape} className={compact || !dark ? 'w-4 h-4' : 'w-6 h-6'} /></span>
+                  )}
+                  <span className="grow font-semibold break-words">{row.label}</span>
+                  <span className={`tabular-nums text-right ${dark ? 'text-gray-300 text-base' : 'text-gray-500 dark:text-gray-400'}`}>
+                    {row.averageRank !== null && `Ø Platz ${formatDe(Math.round(row.averageRank * 10) / 10)}`}
+                    {/* Als Quiz nur der Durchschnittsplatz - Borda-Punkte sähen sonst wie Quizpunkte aus. */}
+                    {!compact && !solution && ` · ${row.points} Punkt${row.points === 1 ? '' : 'e'}`}
+                    {!compact && !solution && row.first > 0 && ` · ${row.first}× vorn`}
+                  </span>
+                </div>
+                {!compact && (
+                  <div className={`${dark ? 'ml-11 mt-2 h-2 bg-black/20' : 'ml-8 mt-1 h-1.5 bg-gray-100 dark:bg-gray-700'} rounded overflow-hidden`}>
+                    <div className={`${dark ? 'bg-white' : 'bg-blue-500'} h-full`} style={{ width: `${(row.points / max) * 100}%` }} />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className={dark ? 'text-gray-400' : 'text-sm text-gray-500 dark:text-gray-400'}>Noch keine vollständige Rangfolge.</p>
+      )}
+      {solution && (
+        <p className={dark ? `${compact ? 'text-base' : 'text-2xl md:text-3xl'} font-bold text-center text-green-300` : 'text-sm font-semibold text-green-800 dark:text-green-200'}>
+          Richtig: {solution.map((id, i) => `${i + 1}. ${label(id)}`).join(' · ')}
+        </p>
       )}
     </div>
   )

@@ -495,6 +495,9 @@ enum LiveQuestionKind {
   WORDCLOUD
   // Freitext: Antwort eintippen; mit eingetragenen richtigen Antworten (LiveAnswer, alle isCorrect) ein Quiz.
   TEXT
+  // Rangfolge: alle Antworten in die eigene Reihenfolge bringen, Auswertung nach Borda. Quiz, wenn alle Antworten
+  // isCorrect sind - dann ist ihre Position die richtige Reihenfolge (die Handys zeigen sie gemischt, rankingOrder).
+  RANKING
 }
 
 // Bild zu einer Frage. Bewusst in der Datenbank statt im Dateisystem: So ist es in der täglichen
@@ -569,7 +572,7 @@ model LivePlayer {
 // Eine Antwort pro Person und Frage (die erste zählt, wie bei Kahoot). elapsedMs = Zeit seit
 // Fragebeginn laut Server, points = bei der Abgabe berechnete Punkte (0 bei Umfragefragen).
 // Je nach LiveQuestion.kind ist genau eines gesetzt: answerId (CHOICE), choices (MULTI, JSON-Array
-// der Antwort-IDs), numberValue (ESTIMATE) oder text/textKey (WORDCLOUD; textKey = klein
+// der Antwort-IDs; RANKING: alle Antwort-IDs in der gewählten Reihenfolge), numberValue (ESTIMATE) oder text/textKey (WORDCLOUD; textKey = klein
 // geschrieben zum Zählen und Ausblenden, hidden = von der Leinwand ausgeblendet).
 model LiveResponse {
   id            String       @id @default(cuid())

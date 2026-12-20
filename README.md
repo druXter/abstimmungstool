@@ -586,11 +586,18 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
   | --- | --- | --- | --- |
   | `CHOICE` Auswahl | ein farbiger Knopf | mindestens eine Antwort als richtig markiert (bei mehreren zählt jede davon) | 500-1000 nach Schnelligkeit |
   | `MULTI` Mehrfachauswahl | Knöpfe an-/abwählen, abschicken | Antworten als richtig markiert | wie oben, nur bei genau der richtigen Kombination |
+  | `RANKING` Rangfolge | alle Antworten der Reihe nach antippen (zuerst der Favorit), abschicken | „Diese Reihenfolge ist die richtige“ angehakt | wie `CHOICE`, nur bei genau der richtigen Reihenfolge |
   | `ESTIMATE` Schätzfrage | Zahl (Komma oder Punkt), optional Einheit | ein richtiger Wert eingetragen | nach Nähe: genau 1000, am Rand der Toleranz 500, außerhalb 0 (`estimatePoints`; Toleranz Standard 10 %) |
   | `WORDCLOUD` Wortwolke | ein Begriff (höchstens 40 Zeichen) | nie | keine |
   | `TEXT` Freitext | Antwort eintippen (höchstens 100 Zeichen) | mindestens eine richtige Antwort eingetragen (weitere Schreibweisen möglich) | wie `CHOICE`, wenn die Antwort passt (`textMatches`) |
 
-  Ohne richtige Lösung ist eine Frage eine Umfrage. Die Schätzfrage zeigt nach der Auflösung einen
+  Ohne richtige Lösung ist eine Frage eine Umfrage. Die **Rangfolge** wertet nach Borda wie die Rangfolge bei
+  Abstimmungen (`rankingResult`): Platz 1 von n Antworten bringt n − 1 Punkte, Platz 2 n − 2 usw.; die Leinwand zeigt
+  danach die gemeinsame Rangfolge mit Balken, Durchschnittsplatz und wie oft eine Antwort vorn lag, die Handys die
+  Rangfolge mit Durchschnittsplatz. Gezählt werden nur vollständige Reihenfolgen (jede Antwort genau einmal, prüft
+  der Server). Als Quiz (z.B. „Sortiere nach Erscheinungsjahr“) ist die Reihenfolge im Editor die Lösung (alle
+  Antworten `isCorrect`, ↑/↓ zum Verschieben); Leinwand und Handys zeigen sie gemischt - fest je Frage und nie schon
+  richtig (`rankingOrder`) -, nach der Auflösung „x von y genau richtig“ und die Lösung. Die Schätzfrage zeigt nach der Auflösung einen
   Zahlenstrahl mit allen Schätzungen und dem richtigen Wert sowie Median, Durchschnitt und Spanne. Die
   Wortwolke wächst auf der Leinwand schon während der Frage mit (sie verrät nichts), gleiche Begriffe
   zählen unabhängig von Groß-/Kleinschreibung zusammen; ein Klick auf ein Wort blendet es aus

@@ -174,6 +174,9 @@ Leinwand Frage für Frage vorführt, während alle auf dem Handy antworten.
 - [x] Nutzerwunsch (2026-10-05): Frageart Freitext (`TEXT`) mit richtigen Antworten/Schreibweisen, tolerantem
       Abgleich (Groß-/Kleinschreibung, Akzente, Satzzeichen, kleine Tippfehler) oder als offene Frage.
       Nachträglich auf der Leinwand als richtig/falsch werten, Punkte werden neu berechnet.
+- [x] Nutzerwunsch (2026-12-20): Frageart Rangfolge (`RANKING`): alle Antworten der Reihe nach antippen, gemeinsame
+      Rangfolge nach Borda auf der Leinwand; als Quiz genau die richtige Reihenfolge (Handys zeigen gemischt).
+      Tests: `tests/e2e/live-ranking.spec.ts`.
 
 ---
 

@@ -11,7 +11,7 @@ import { clientIp, liveJoinRules, livePinRules, refund, reserve } from './lib/th
 import { currentPlayer, issuePlayerToken } from './lib/live-player'
 import { deleteUnusedImages, readImage } from './lib/live-images'
 import {
-  ANSWER_GRACE_MS, cleanNickname, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isQuiz,
+  ANSWER_GRACE_MS, cleanNickname, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isFullRanking, isQuiz,
   LIVE_QUESTION_KINDS, MAX_ANSWER_LENGTH, MAX_ANSWERS, MAX_PLAYERS, MAX_QUESTION_LENGTH, MAX_QUESTIONS, MIN_ANSWERS,
   nicknameKey, notifyLive, pointsFor, settleQuestion, textMatches, TIME_LIMITS, type LiveControl, type LiveLevel
 } from './lib/live'
@@ -44,7 +44,7 @@ function parseNumber(raw: string): number | null {
 
 /**
  * Liest die Fragen aus dem Editor (app/live/questions-editor.tsx): q<i>_text, q<i>_kind, q<i>_time,
- * bei Auswahl q<i>_a<j>/q<i>_c<j>, bei Freitext q<i>_a<j> (richtige Antworten), bei Schätzfragen q<i>_target/q<i>_tolerance/q<i>_unit, dazu
+ * bei Auswahl q<i>_a<j>/q<i>_c<j>, bei Rangfolge q<i>_a<j> und q<i>_order (diese Reihenfolge ist die Lösung), bei Freitext q<i>_a<j> (richtige Antworten), bei Schätzfragen q<i>_target/q<i>_tolerance/q<i>_unit, dazu
  * q<i>_image (neues Bild), q<i>_imageId (bisheriges behalten) bzw. q<i>_noimage, q<i>_reveal (Bild
  * aufdecken). Unvollständige
  * Fragen fallen still weg, ebenso Häkchen an leeren Antworten.
@@ -60,6 +60,14 @@ async function parseQuestions(formData: FormData): Promise<QuestionInput[]> {
       for (let j = 0; j < MAX_ANSWERS; j++) {
         const label = formString(formData, `q${i}_a${j}`, MAX_ANSWER_LENGTH)
         if (label) answers.push({ label, isCorrect: formData.get(`q${i}_c${j}`) === 'on' })
+      }
+      if (answers.length < MIN_ANSWERS) continue
+    } else if (kind === 'RANKING') {
+      // Als Quiz sind alle Antworten "richtig" - ihre Reihenfolge ist die Lösung (isQuiz, isCorrectResponse).
+      const quiz = formData.get(`q${i}_order`) === 'on'
+      for (let j = 0; j < MAX_ANSWERS; j++) {
+        const label = formString(formData, `q${i}_a${j}`, MAX_ANSWER_LENGTH)
+        if (label) answers.push({ label, isCorrect: quiz })
       }
       if (answers.length < MIN_ANSWERS) continue
     } else if (kind === 'TEXT') {
@@ -254,7 +262,7 @@ export async function judgeLiveText(sessionId: string, questionId: string, key: 
   if (!session) return
   const question = await prisma.liveQuestion.findFirst({
     where: { id: questionId, sessionId: session.id, kind: 'TEXT' },
-    include: { answers: { select: { id: true, label: true, isCorrect: true } } }
+    include: { answers: { select: { id: true, label: true, isCorrect: true, position: true } } }
   })
   if (!question || !isQuiz(question)) return
   const closed = question.position < session.currentIndex || (question.position === session.currentIndex && session.phase !== 'QUESTION') || session.phase === 'FINISHED'
@@ -320,11 +328,13 @@ export type AnswerResult = { ok: true } | { ok: false; reason: 'gone' | 'late' |
 
 /** Was das Handy je nach Frageart schickt. */
 export type LiveAnswerInput = { answerId?: string; answerIds?: string[]; value?: number; text?: string }
+// answerIds: MULTI die gewählten, RANKING alle in der gewählten Reihenfolge.
 
 /**
  * Antwort auf die aktuelle Frage. Die erste zählt (wie bei Kahoot); die Zeit misst der Server
  * ab Fragebeginn, die Punkte stehen damit sofort fest:
  * - CHOICE/MULTI: Schnelligkeit (pointsFor), MULTI nur bei genau der richtigen Kombination
+ * - RANKING: alle Antworten genau einmal; als Quiz Schnelligkeit, nur bei genau der richtigen Reihenfolge
  * - ESTIMATE: Nähe zum richtigen Wert (estimatePoints)
  * - TEXT: Schnelligkeit, wenn die Antwort zu einer richtigen passt (textMatches)
  * - WORDCLOUD: nie Punkte
@@ -346,7 +356,7 @@ export async function answerLive(sessionId: string, index: number, input: LiveAn
 
   const question = await prisma.liveQuestion.findUnique({
     where: { sessionId_position: { sessionId, position: index } },
-    include: { answers: { select: { id: true, label: true, isCorrect: true } } }
+    include: { answers: { orderBy: { position: 'asc' }, select: { id: true, label: true, isCorrect: true, position: true } } }
   })
   if (!question) return { ok: false, reason: 'invalid' }
   const elapsedMs = Math.max(now - session.questionStartedAt.getTime(), 0)
@@ -362,6 +372,12 @@ export async function answerLive(sessionId: string, index: number, input: LiveAn
       const ids = Array.isArray(input.answerIds) ? [...new Set(input.answerIds.filter(id => typeof id === 'string'))] : []
       if (ids.length === 0 || !ids.every(id => question.answers.some(a => a.id === id))) return { ok: false, reason: 'invalid' }
       data = { choices: JSON.stringify(ids.sort()) }
+      break
+    }
+    case 'RANKING': {
+      const ids = Array.isArray(input.answerIds) ? input.answerIds.filter(id => typeof id === 'string') : []
+      if (!isFullRanking(ids, question.answers)) return { ok: false, reason: 'invalid' }
+      data = { choices: JSON.stringify(ids) }
       break
     }
     case 'ESTIMATE': {

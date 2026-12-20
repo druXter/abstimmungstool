@@ -17,7 +17,11 @@ export const MAX_QUESTION_LENGTH = 200
 export const MAX_ANSWER_LENGTH = 100
 /** Wortwolke: so lang darf ein Beitrag sein. */
 export const MAX_WORD_LENGTH = 40
-export const LIVE_QUESTION_KINDS: readonly LiveQuestionKind[] = ['CHOICE', 'MULTI', 'ESTIMATE', 'WORDCLOUD', 'TEXT']
+export const LIVE_QUESTION_KINDS: readonly LiveQuestionKind[] = ['CHOICE', 'MULTI', 'RANKING', 'ESTIMATE', 'WORDCLOUD', 'TEXT']
+/** Namen der Fragearten für Verwaltungsseite und CSV-Export. */
+export const LIVE_KIND_LABELS: Record<LiveQuestionKind, string> = {
+  CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', RANKING: 'Rangfolge', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext'
+}
 export const MAX_NICKNAME_LENGTH = 24
 export const MAX_PLAYERS = 500
 /** Auswahl beim Anlegen, in Sekunden. 0 = ohne Zeitlimit. */
@@ -47,7 +51,20 @@ export type QuestionLike = { kind: LiveQuestionKind; target: number | null; answ
 export function isQuiz(q: QuestionLike): boolean {
   if (q.kind === 'WORDCLOUD') return false
   if (q.kind === 'ESTIMATE') return q.target !== null
+  if (q.kind === 'RANKING') return q.answers.length > 0 && q.answers.every(a => a.isCorrect)
   return q.answers.some(a => a.isCorrect)
+}
+
+/**
+ * Rangfolge: in welcher Reihenfolge Leinwand und Handys die Antworten zeigen. Als Umfrage wie angelegt; als Quiz
+ * gemischt - fest je Frage (alle sehen dieselbe Reihenfolge, Farben und Formen passen zusammen) und nie schon die
+ * Lösung. Die Antworten kommen nach Position sortiert.
+ */
+export function rankingOrder<T extends { id: string; isCorrect: boolean }>(q: { id: string; kind: LiveQuestionKind; target: number | null; answers: T[] }): T[] {
+  if (q.kind !== 'RANKING' || !isQuiz(q) || q.answers.length < 2) return q.answers
+  const weight = (a: T) => createHash('sha1').update(`${q.id}:${a.id}`).digest('hex')
+  const mixed = [...q.answers].sort((a, b) => (weight(a) < weight(b) ? -1 : 1))
+  return mixed.every((a, i) => a.id === q.answers[i].id) ? [...mixed.slice(1), mixed[0]] : mixed
 }
 
 /** Toleranz einer Schätzfrage: eingestellt, sonst 10 % des richtigen Werts (bei 0: 1). */
@@ -362,7 +379,7 @@ export type ResponseLike = {
   points: number
 }
 
-/** Die gewählten Antwort-IDs einer Antwort (CHOICE: eine, MULTI: mehrere). */
+/** Die gewählten Antwort-IDs einer Antwort (CHOICE: eine, MULTI: mehrere, RANKING: alle in der gewählten Reihenfolge). */
 export function chosenIds(r: Pick<ResponseLike, 'answerId' | 'choices'>): string[] {
   if (r.answerId) return [r.answerId]
   if (!r.choices) return []
@@ -390,6 +407,44 @@ export function estimateStats(values: number[]): EstimateStats | null {
   const median = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
   const mean = sorted.reduce((sum, v) => sum + v, 0) / sorted.length
   return { count: sorted.length, min: sorted[0], max: sorted[sorted.length - 1], median, mean }
+}
+
+export type RankingRow = {
+  id: string
+  label: string
+  /** Borda wie bei Abstimmungen (app/lib/results.ts): Platz 1 von n Antworten bringt n - 1 Punkte, Platz 2 n - 2 usw. */
+  points: number
+  /** Durchschnittlicher Platz (1 = vorn), null ohne gültige Antwort. */
+  averageRank: number | null
+  /** Wie oft auf Platz 1. */
+  first: number
+}
+
+/** Ob eine Rangfolge vollständig ist: jede Antwort genau einmal. */
+export function isFullRanking(ids: string[], answers: { id: string }[]): boolean {
+  return ids.length === answers.length && new Set(ids).size === ids.length && answers.every(a => ids.includes(a.id))
+}
+
+/** Gemeinsame Rangfolge nach Borda, beste zuerst (bei Gleichstand nach Durchschnittsplatz, dann wie angelegt). */
+export function rankingResult(answers: { id: string; label: string }[], responses: Pick<ResponseLike, 'answerId' | 'choices'>[]): RankingRow[] {
+  const n = answers.length
+  const rows = new Map(answers.map(a => [a.id, { id: a.id, label: a.label, points: 0, rankSum: 0, first: 0 }]))
+  let counted = 0
+  for (const r of responses) {
+    const ids = chosenIds(r)
+    if (!isFullRanking(ids, answers)) continue
+    counted++
+    ids.forEach((id, place) => {
+      const row = rows.get(id)!
+      row.points += n - 1 - place
+      row.rankSum += place + 1
+      if (place === 0) row.first++
+    })
+  }
+  return answers
+    .map((a, position) => ({ position, ...rows.get(a.id)! }))
+    .sort((a, b) => b.points - a.points || a.rankSum - b.rankSum || a.position - b.position)
+    .map(({ id, label, points, rankSum, first }) => ({ id, label, points, first, averageRank: counted ? rankSum / counted : null }))
 }
 
 export type WordCount = { key: string; text: string; count: number }
@@ -422,6 +477,8 @@ export function describeResponse(
     case 'WORDCLOUD':
     case 'TEXT':
       return r.text ?? ''
+    case 'RANKING':
+      return chosenIds(r).map((id, place) => `${place + 1}. ${q.answers.find(a => a.id === id)?.label ?? '?'}`).join(', ')
     default: {
       const ids = chosenIds(r)
       return q.answers.filter(a => ids.includes(a.id)).map(a => a.label).join(', ')
@@ -432,10 +489,11 @@ export function describeResponse(
 /**
  * Ob eine Antwort richtig ist (nur Quizfragen). CHOICE: die gewählte Antwort ist eine der richtigen
  * (mehrere markierte = jede zählt), MULTI: genau die richtige Kombination, ESTIMATE: in der Toleranz,
- * TEXT: passt zu einer der eingetragenen Antworten (textMatches), es sei denn, die Verwaltung hat anders gewertet.
+ * TEXT: passt zu einer der eingetragenen Antworten (textMatches), es sei denn, die Verwaltung hat anders gewertet,
+ * RANKING: genau die Reihenfolge der Positionen (wie bei Kahoot "Puzzle" - fast richtig zählt nicht).
  */
 export function isCorrectResponse(
-  q: { kind: LiveQuestionKind; target: number | null; tolerance: number | null; answers: { id: string; label: string; isCorrect: boolean }[] },
+  q: { kind: LiveQuestionKind; target: number | null; tolerance: number | null; answers: { id: string; label: string; isCorrect: boolean; position: number }[] },
   r: Pick<ResponseLike, 'answerId' | 'choices' | 'numberValue' | 'text' | 'judgedCorrect'>
 ): boolean {
   if (!isQuiz(q)) return false
@@ -443,6 +501,10 @@ export function isCorrectResponse(
   if (q.kind === 'ESTIMATE') return r.numberValue !== null && estimatePoints(r.numberValue, q.target!, q.tolerance) > 0
   if (q.kind === 'TEXT') return r.text !== null && textMatches(r.text, q.answers.filter(a => a.isCorrect).map(a => a.label))
   const ids = chosenIds(r)
+  if (q.kind === 'RANKING') {
+    const solution = [...q.answers].sort((a, b) => a.position - b.position)
+    return ids.length === solution.length && solution.every((a, i) => ids[i] === a.id)
+  }
   const correct = q.answers.filter(a => a.isCorrect).map(a => a.id)
   if (q.kind === 'CHOICE') return ids.length === 1 && correct.includes(ids[0])
   return ids.length === correct.length && correct.every(id => ids.includes(id))
@@ -514,7 +576,7 @@ export type LiveView = {
     /** Teilnehmende: Das Bild wird gerade auf der Leinwand aufgedeckt (imageId ist dann null). */
     imageOnScreen?: boolean
     unit: string | null
-    /** Nur CHOICE/MULTI. */
+    /** Nur CHOICE/MULTI/RANKING (Rangfolge in der Reihenfolge von rankingOrder, ohne correct/count). */
     answers: LiveAnswerView[]
     answeredCount: number
     /** Nur ESTIMATE, ab der Auflösung: richtiger Wert, Kennzahlen, für die Leinwand alle Werte. */
@@ -526,6 +588,11 @@ export type LiveView = {
      * für die Leinwand die häufigsten Antworten (ohne ausgeblendete).
      */
     textResult?: { accepted: string[]; correctCount: number; answers?: TextGroup[] }
+    /**
+     * Nur RANKING, ab der Auflösung: gemeinsame Rangfolge (rankingResult), als Quiz die richtige Reihenfolge
+     * (Antwort-IDs) und wie viele sie genau getroffen haben.
+     */
+    ranking?: { rows: RankingRow[]; solution: string[] | null; correctCount: number }
   }
   /** Nur Leinwand: alle Teilnehmenden (Lobby, zum Entfernen). */
   players?: { id: string; nickname: string }[]
@@ -537,7 +604,7 @@ export type LiveView = {
     score: number
     rank: number
     answered: boolean
-    /** CHOICE/MULTI: gewählte Antworten (für die Formen auf dem Handy). */
+    /** CHOICE/MULTI/RANKING: gewählte Antworten (für die Formen auf dem Handy; Rangfolge in ihrer Reihenfolge). */
     answerIds: string[]
     /** Die eigene Antwort lesbar ("8 m", "Pizza, Sushi", Wortbeitrag). */
     answerText: string | null
@@ -597,7 +664,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
       unit: current.unit,
       answers: current.kind === 'CHOICE' || current.kind === 'MULTI'
         ? current.answers.map(a => ({ id: a.id, label: a.label, ...(revealed ? { correct: a.isCorrect, count: counts.get(a.id) ?? 0 } : {}) }))
-        : [],
+        : current.kind === 'RANKING' ? rankingOrder(current).map(a => ({ id: a.id, label: a.label })) : [],
       answeredCount: responses.length
     }
     if (current.imageReveal && current.imageId && session.phase === 'QUESTION') {
@@ -609,6 +676,13 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
       question.estimate = { target: current.target, stats: estimateStats(values), ...(host ? { values: values.slice(0, 500) } : {}) }
     }
     if (current.kind === 'WORDCLOUD' && (host || revealed)) question.words = wordCounts(responses)
+    if (current.kind === 'RANKING' && revealed) {
+      question.ranking = {
+        rows: rankingResult(current.answers, responses),
+        solution: quizNow ? current.answers.map(a => a.id) : null,
+        correctCount: quizNow ? responses.filter(r => isCorrectResponse(current, r)).length : 0
+      }
+    }
     if (current.kind === 'TEXT' && revealed) {
       const accepted = current.answers.filter(a => a.isCorrect).map(a => a.label)
       question.textResult = {
@@ -687,6 +761,7 @@ export async function loadLiveResults(sessionId: string) {
         counts: answerCounts(q.responses),
         estimate: q.kind === 'ESTIMATE' ? estimateStats(values) : null,
         words: q.kind === 'WORDCLOUD' ? wordCounts(q.responses, 1000) : [],
+        ranking: q.kind === 'RANKING' ? rankingResult(q.answers, q.responses) : [],
         textAnswers: q.kind === 'TEXT' ? textGroups(q, q.responses, 1000) : []
       }
     })

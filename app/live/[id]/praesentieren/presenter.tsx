@@ -7,7 +7,7 @@ import { controlLiveAction, hideLiveWord, judgeLiveText, kickLivePlayer } from '
 import { useCountdown, useLiveView } from '../../use-live-view'
 import { ANSWER_STYLES, AnswerShape } from '../../shapes'
 import QrCode from '../../../ui/qr-code'
-import { EstimateLine, EstimateSummary, QuestionImage, TextAnswerList, WordCloud } from '../../displays'
+import { EstimateLine, EstimateSummary, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
 import RevealImage from '../../reveal-image'
 
 /**
@@ -143,6 +143,7 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
                 ? `${q.answeredCount} von ${view.playerCount} haben geantwortet`
                 : `${q.answeredCount} Antwort${q.answeredCount === 1 ? '' : 'en'}`}
               {q.kind === 'MULTI' && ' · mehrere Antworten möglich'}
+              {q.kind === 'RANKING' && (q.quiz ? ' · in die richtige Reihenfolge bringen' : ' · in die eigene Reihenfolge bringen')}
             </p>
             {q.reveal && q.imageId ? (
               <RevealImage
@@ -155,6 +156,17 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
             {(q.kind === 'CHOICE' || q.kind === 'MULTI') && (
               <AnswerGrid answers={q.answers} revealed={view.phase === 'REVEAL'} total={q.answeredCount} />
             )}
+            {q.kind === 'RANKING' && (view.phase === 'QUESTION' ? (
+              <AnswerGrid answers={q.answers} revealed={false} total={q.answeredCount} />
+            ) : (
+              <div className="space-y-3">
+                {q.quiz && <p className="text-xl text-center text-gray-200">{q.ranking?.correctCount ?? 0} von {q.answeredCount} genau richtig</p>}
+                <RankingList
+                  rows={q.ranking?.rows ?? []} solution={q.ranking?.solution ?? null}
+                  shapeOf={id => q.answers.findIndex(a => a.id === id)}
+                />
+              </div>
+            ))}
             {q.kind === 'ESTIMATE' && (view.phase === 'QUESTION' ? (
               <p className="text-3xl text-center font-semibold">Schätzt jetzt auf dem Handy{q.unit ? ` (in ${q.unit})` : ''}!</p>
             ) : (
