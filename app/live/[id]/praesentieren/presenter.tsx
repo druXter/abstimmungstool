@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
+import { useWakeLock } from 'suite-kit/ui'
 import type { LiveAnswerView, LiveView } from '../../../lib/live'
 import { controlLiveAction, hideLiveWord, judgeLiveText, kickLivePlayer } from '../../../live-actions'
 import { useCountdown, useLiveView } from '../../use-live-view'
@@ -13,10 +14,14 @@ import RevealImage from '../../reveal-image'
 /**
  * Leinwand einer Live-Runde (für Beamer/Bildschirm im Raum): Lobby mit PIN und QR-Code, Frage
  * mit Countdown, Auflösung, Rangliste, Siegertreppchen. Weiterschalten nur hier; die Antwort auf
- * jeden Klick kommt über das Long-Polling zurück (useLiveView).
+ * jeden Klick kommt über das Long-Polling zurück (useLiveView). Mit `screenKey` ist es der Bildschirm
+ * (/live/<id>/bildschirm, ohne Anmeldung): dieselbe Ansicht ohne Knöpfe und ohne Links in die Verwaltung - gesteuert
+ * wird dann von einer Leinwand auf einem anderen Gerät, etwa dem Handy. Beide halten den Bildschirm wach.
  */
-export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: string; initial: LiveView; joinUrl: string }) {
-  const { view, status, offset, refresh } = useLiveView(sessionId, true, initial)
+export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { sessionId: string; initial: LiveView; joinUrl: string; screenKey?: string }) {
+  const { view, status, offset, refresh } = useLiveView(sessionId, true, initial, screenKey)
+  const screen = !!screenKey
+  useWakeLock()
   const [pending, startTransition] = useTransition()
   const [confirmKick, setConfirmKick] = useState<string | null>(null)
   // Freitext bei der Auflösung: ausgewählte Antwort (zum Werten oder Ausblenden).
@@ -64,7 +69,7 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
   }
 
   if (status === 'gone') {
-    return <Shell><p className="text-2xl text-center">Diese Live-Runde gibt es nicht mehr.</p></Shell>
+    return <Shell><p className="text-2xl text-center">{screen ? 'Dieser Bildschirm-Link gilt nicht mehr.' : 'Diese Live-Runde gibt es nicht mehr.'}</p></Shell>
   }
 
   const q = view.question
@@ -85,7 +90,7 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
           <span>{view.playerCount} dabei</span>
           {status === 'offline' && <span className="text-amber-300">Verbindung unterbrochen …</span>}
           <button type="button" onClick={fullscreen} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20">Vollbild</button>
-          <Link href={`/live/${sessionId}/verwalten`} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20">Verwaltung</Link>
+          {!screen && <Link href={`/live/${sessionId}/verwalten`} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20">Verwaltung</Link>}
         </span>
       </header>
 
@@ -107,7 +112,9 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
               <ul className="flex flex-wrap gap-2" aria-label="Teilnehmende">
                 {view.players?.map(p => (
                   <li key={p.id}>
-                    {confirmKick === p.id ? (
+                    {screen ? (
+                      <span className="inline-block rounded-full bg-white/15 px-3 py-1 font-semibold">{p.nickname}</span>
+                    ) : confirmKick === p.id ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-red-700 px-3 py-1 font-semibold">
                         {p.nickname} entfernen?
                         <button type="button" disabled={pending} onClick={() => kick(p.id)} className="underline">Ja</button>
@@ -148,10 +155,10 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
             {q.reveal && q.imageId ? (
               <RevealImage
                 imageId={q.imageId} questionId={q.id} startedAt={q.reveal.startedAt} steps={q.reveal.steps}
-                timeLimit={q.timeLimit} offset={offset} className="max-h-[45vh]"
+                timeLimit={q.timeLimit} offset={offset} className="max-h-[45vh]" screenKey={screenKey}
               />
             ) : (
-              <QuestionImage imageId={q.imageId} className="max-h-[35vh] mx-auto" />
+              <QuestionImage imageId={q.imageId} className="max-h-[35vh] mx-auto" screenKey={screenKey} />
             )}
             {(q.kind === 'CHOICE' || q.kind === 'MULTI') && (
               <AnswerGrid answers={q.answers} revealed={view.phase === 'REVEAL'} total={q.answeredCount} />
@@ -183,9 +190,9 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
                 <TextAnswerList
                   accepted={q.textResult?.accepted ?? []} answers={q.textResult?.answers ?? []}
                   selected={picked?.questionId === q.id ? picked.key : null}
-                  onPick={w => setPicked(picked?.questionId === q.id && picked.key === w.key ? null : { questionId: q.id, key: w.key, text: w.text })}
+                  onPick={screen ? undefined : w => setPicked(picked?.questionId === q.id && picked.key === w.key ? null : { questionId: q.id, key: w.key, text: w.text })}
                 />
-                {(() => {
+                {!screen && (() => {
                   const group = picked?.questionId === q.id ? q.textResult?.answers?.find(a => a.key === picked.key) : undefined
                   if (!group) {
                     return (q.textResult?.answers?.length ?? 0) > 0 && (
@@ -216,8 +223,8 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
             ))}
             {q.kind === 'WORDCLOUD' && (
               <div className="space-y-2">
-                <WordCloud words={q.words ?? []} onPick={w => hideWord(q.id, w.key, w.text)} />
-                <p className="text-xs text-center text-gray-500">Ein Wort antippen, um es auszublenden.</p>
+                <WordCloud words={q.words ?? []} onPick={screen ? undefined : w => hideWord(q.id, w.key, w.text)} />
+                {!screen && <p className="text-xs text-center text-gray-500">Ein Wort antippen, um es auszublenden.</p>}
               </div>
             )}
           </>
@@ -235,14 +242,14 @@ export default function Presenter({ sessionId, initial, joinUrl }: { sessionId: 
             <h1 className="text-4xl font-bold">{view.hasQuiz ? 'Siegertreppchen' : 'Danke fürs Mitmachen!'}</h1>
             {view.hasQuiz && <Podium rows={view.leaderboard ?? []} />}
             {view.hasQuiz && (view.leaderboard?.length ?? 0) > 3 && <Ranking rows={(view.leaderboard ?? []).slice(3)} />}
-            <p className="text-gray-300">
+            {!screen && <p className="text-gray-300">
               Alle Ergebnisse stehen auf der <Link href={`/live/${sessionId}/verwalten`} className="underline">Verwaltungsseite</Link>.
-            </p>
+            </p>}
           </div>
         )}
       </div>
 
-      {view.phase !== 'FINISHED' && (
+      {!screen && view.phase !== 'FINISHED' && (
         <footer className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex gap-2">
             <button

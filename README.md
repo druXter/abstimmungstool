@@ -636,7 +636,14 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
   Rangliste (nur nach Quizfragen, Top 5) → … → Siegertreppchen (Top 10, bei reinen Umfragen "Danke").
   Weiter schaltet nur die Verwaltung; eine Frage löst sich zusätzlich von selbst auf, wenn die Zeit um ist
   oder alle geantwortet haben. Jeder Schritt trägt die gesehene `version` mit - ein Doppelklick oder eine
-  zweite Leinwand schaltet nicht doppelt weiter.
+  zweite Leinwand schaltet nicht doppelt weiter. Die Leinwand hält den Bildschirm wach (Screen Wake Lock).
+* **Bildschirm** (`/live/<id>/bildschirm?k=<screenKey>`, z.B. für den TV): dieselbe Ansicht wie die Leinwand,
+  aber ohne Anmeldung und ohne Knöpfe (kein Weiterschalten, Entfernen, Werten oder Ausblenden, kein Link in
+  die Verwaltung). Gesteuert wird mit "Leinwand öffnen" auf einem anderen Gerät, etwa dem Handy - beide
+  laufen im Gleichtakt. Den Link erzeugt die Verwaltung im Abschnitt "Bildschirm" (mit QR-Code), "Neuen Link
+  erzeugen" oder "Abschalten" macht den alten sofort wertlos (ein offener Bildschirm zeigt dann nichts mehr). Wie die Tafel einer Sitzung: zufälliger
+  Schlüssel (`LiveSession.screenKey`), Vergleich in konstanter Zeit, kein Referer, kein Cache, kein Index; Bilder
+  zur Frage bekommt der Bildschirm mit demselben Schlüssel.
 * **Handy:** farbige Knöpfe mit denselben Formen wie auf der Leinwand (Dreieck, Raute, Kreis, Quadrat,
   Stern, Sechseck), die **erste Antwort zählt**, danach "richtig/falsch", Punkte und Platz.
 * **Punkte wie bei Kahoot** (`pointsFor`): richtig = 1000 × (1 − Antwortzeit / Zeitlimit / 2), also
@@ -652,7 +659,7 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
 * **Vor der Auflösung** enthält keine Ansicht (auch nicht die der Leinwand) die richtige Antwort oder die
   Verteilung, die Ansicht der Handys auch kein Bild, das aufgedeckt wird.
 * **Verwaltungsseite** (`/live/<id>/verwalten`, Reiter Übersicht und - solange niemand geantwortet hat - Fragen):
-  Kennzahlen, Beitrittslink mit QR-Code, Ergebnisse je Frage,
+  Kennzahlen, Beitrittslink mit QR-Code, Bildschirm-Link, Ergebnisse je Frage,
   Rangliste, **CSV-Export** (`/live/<id>/verwalten/export`: Verteilung je Frage, Rangliste und jede Antwort
   mit Spitzname, richtig, Punkten und Antwortzeit; Schutz vor CSV-Injection wie beim Abstimmungs-Export,
   `app/lib/csv.ts`), "Neu starten" (Teilnehmende und Antworten löschen, neue PIN - für die nächste Gruppe

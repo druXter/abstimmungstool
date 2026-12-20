@@ -3,7 +3,7 @@ import { prisma } from '../../../lib/prisma'
 import { getCurrentUser } from '../../../lib/auth'
 import { baseUrl } from '../../../lib/base-url'
 import { formatNumber, getLiveLevel, LIVE_KIND_LABELS, loadLiveResults } from '../../../lib/live'
-import { deleteLive, resetLive, shareLive, unshareLive } from '../../../live-actions'
+import { deleteLive, resetLive, shareLive, unshareLive, updateLiveScreen } from '../../../live-actions'
 import QrCode from '../../../ui/qr-code'
 import { buttonClass, Card, inputClass, Stat, CopyableField, ConfirmForm, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
@@ -27,10 +27,10 @@ export default async function ManageLivePage({
   searchParams
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ angelegt?: string; gespeichert?: string; neu?: string; fehler?: string; geteilt?: string; teilenFehler?: string }>
+  searchParams: Promise<{ angelegt?: string; gespeichert?: string; neu?: string; fehler?: string; geteilt?: string; teilenFehler?: string; bildschirm?: string; bildschirmAus?: string }>
 }) {
   const { id } = await params
-  const { angelegt, gespeichert, neu, fehler, geteilt, teilenFehler } = await searchParams
+  const { angelegt, gespeichert, neu, fehler, geteilt, teilenFehler, bildschirm, bildschirmAus } = await searchParams
   const session = await prisma.liveSession.findUnique({
     where: { id },
     include: {
@@ -54,15 +54,18 @@ export default async function ManageLivePage({
   const hasQuiz = questions.some(q => q.quiz)
   const joinUrl = `${baseUrl()}/live`
   const hidden = <input type="hidden" name="sessionId" value={id} />
+  const screenLink = session.screenKey ? `${baseUrl()}/live/${id}/bildschirm?k=${session.screenKey}` : null
 
   return (
-    <LiveFrame session={session} isOwner={isOwner} editable={!played}>
+    <LiveFrame session={session} isOwner={isOwner} editable={!played} screenLink={screenLink}>
       <div className="space-y-6">
         {angelegt === '1' && <Notice tone="success">Live-Runde angelegt. Öffne die Leinwand, sobald alle im Raum sind.</Notice>}
         {gespeichert === '1' && <Notice tone="success">Änderungen gespeichert.</Notice>}
         {neu === '1' && <Notice tone="success">Zurück in der Lobby - mit neuer PIN, ohne Teilnehmende und Antworten.</Notice>}
         {geteilt === '1' && <Notice tone="success">Freigabe hinzugefügt.</Notice>}
         {teilenFehler && Object.hasOwn(SHARE_ERRORS, teilenFehler) && <Notice tone="error">{SHARE_ERRORS[teilenFehler]}</Notice>}
+        {bildschirm === '1' && <Notice tone="success">Bildschirm-Link erzeugt - ein älterer gilt nicht mehr.</Notice>}
+        {bildschirmAus === '1' && <Notice tone="success">Bildschirm-Link abgeschaltet.</Notice>}
         {fehler === 'gespielt' && <Notice tone="warning">Es wurde schon geantwortet - Fragen lassen sich erst nach &quot;Neu starten&quot; wieder ändern.</Notice>}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -82,6 +85,35 @@ export default async function ManageLivePage({
             </details>
           </Card>
         )}
+
+        <Card className="space-y-3">
+          <h2 id="bildschirm" className="font-semibold">Bildschirm</h2>
+          <p className="text-sm text-gray-600 dark:text-gray-400">
+            Für TV oder Beamer: zeigt die Leinwand ohne Anmeldung und ohne Knöpfe, nur mit dem Link. Gesteuert wird über
+            &quot;Leinwand öffnen&quot; auf einem anderen Gerät, etwa dem Handy - der Bildschirm zieht mit.
+          </p>
+          {screenLink && (
+            <>
+              <CopyableField value={screenLink} label="Bildschirm-Link" />
+              <details className="text-sm text-gray-600 dark:text-gray-400">
+                <summary className="cursor-pointer">QR-Code zum Bildschirm-Link</summary>
+                <div className="mt-2"><QrCode value={screenLink} label="QR-Code zum Bildschirm-Link" /></div>
+              </details>
+            </>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <form action={updateLiveScreen}>
+              {hidden}
+              <button type="submit" name="intent" value="new" className={buttonClass(screenLink ? 'secondary' : 'primary', 'sm')}>{screenLink ? 'Neuen Link erzeugen' : 'Bildschirm-Link erzeugen'}</button>
+            </form>
+            {screenLink && (
+              <form action={updateLiveScreen}>
+                {hidden}
+                <button type="submit" name="intent" value="off" className={buttonClass('secondary', 'sm')}>Abschalten</button>
+              </form>
+            )}
+          </div>
+        </Card>
 
         {hasQuiz && standings.length > 0 && (
           <Card className="space-y-3">

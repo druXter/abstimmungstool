@@ -11,9 +11,10 @@ export type LiveStatus = 'ok' | 'gone' | 'offline'
  * `refresh()` bricht die laufende Anfrage ab und fragt sofort neu (nach einer eigenen Aktion).
  * `offset` gleicht die Geräteuhr an die Serveruhr an (für den Countdown). Die erste Anfrage geht
  * ohne Fingerabdruck raus und kommt sofort zurück - die vorgerenderte Ansicht ist zum Zeitpunkt
- * der Hydrierung schon älter, ihre Serverzeit taugt nicht zum Abgleich.
+ * der Hydrierung schon älter, ihre Serverzeit taugt nicht zum Abgleich. Mit `screenKey` fragt der Bildschirm ohne
+ * Anmeldung (LiveSession.screenKey) - dieselbe Ansicht wie die Leinwand.
  */
-export function useLiveView(sessionId: string, asHost: boolean, initial: LiveView) {
+export function useLiveView(sessionId: string, asHost: boolean, initial: LiveView, screenKey?: string) {
   const [view, setView] = useState(initial)
   const [status, setStatus] = useState<LiveStatus>('ok')
   const [offset, setOffset] = useState(0)
@@ -30,7 +31,10 @@ export function useLiveView(sessionId: string, asHost: boolean, initial: LiveVie
         const controller = new AbortController()
         controllerRef.current = controller
         const params = new URLSearchParams({ sig: sigRef.current })
-        if (asHost) params.set('as', 'host')
+        if (screenKey) {
+          params.set('as', 'screen')
+          params.set('k', screenKey)
+        } else if (asHost) params.set('as', 'host')
         try {
           const res = await fetch(`/api/live/${sessionId}?${params}`, { cache: 'no-store', signal: controller.signal })
           if (res.status === 404 || res.status === 410) {
@@ -61,7 +65,7 @@ export function useLiveView(sessionId: string, asHost: boolean, initial: LiveVie
       stopped = true
       controllerRef.current?.abort()
     }
-  }, [sessionId, asHost, kick])
+  }, [sessionId, asHost, screenKey, kick])
 
   const refresh = useCallback(() => {
     sigRef.current = ''

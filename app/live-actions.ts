@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { Prisma, type LiveQuestionKind } from '@prisma/client'
 import { prisma } from './lib/prisma'
-import { getCurrentUser, requireUser } from './lib/auth'
+import { generateToken, getCurrentUser, requireUser } from './lib/auth'
 import { canCreatePolls } from './lib/permissions'
 import { formString, normalizeEmail } from './lib/form'
 import { clientIp, liveJoinRules, livePinRules, refund, reserve } from './lib/throttle'
@@ -216,6 +216,19 @@ export async function unshareLive(formData: FormData) {
   if (!session) return
   await prisma.liveAccess.delete({ where: { id: access.id } })
   revalidatePath(`/live/${session.id}/verwalten`)
+}
+
+/**
+ * Bildschirm-Link (LiveSession.screenKey) erzeugen, neu erzeugen (der alte gilt sofort nicht mehr) oder abschalten -
+ * wie die Tafel einer Sitzung. Ein offener Bildschirm mit altem Link wird geweckt, bekommt 404 und zeigt nichts mehr.
+ */
+export async function updateLiveScreen(formData: FormData) {
+  const session = await manageableSession(formString(formData, 'sessionId', 50))
+  if (!session) return
+  const off = formString(formData, 'intent', 10) === 'off'
+  await prisma.liveSession.update({ where: { id: session.id }, data: { screenKey: off ? null : generateToken() } })
+  notifyLive(session.id)
+  redirect(`/live/${session.id}/verwalten?${off ? 'bildschirmAus' : 'bildschirm'}=1#bildschirm`)
 }
 
 /** Leinwand: weiterschalten, beenden, Beitritt sperren/öffnen (siehe controlLive). */

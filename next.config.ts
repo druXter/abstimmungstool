@@ -46,6 +46,8 @@ const nextConfig: NextConfig = {
         source: "/sitzung/:id/tafel",
         headers: [...NO_REFERRER, ...NOT_STORED],
       },
+      // Bildschirm einer Live-Runde (/live/<id>/bildschirm?k=...): ebenso.
+      { source: "/live/:id/bildschirm", headers: [...NO_REFERRER, ...NOT_STORED] },
       // Service Worker (nie cachen, eigene CSP) und Föderations-Endpunkte (Einmal-Werte in der URL, kein Referer) -
       // zuletzt, damit sie die Regeln davor überschreiben.
       ...SUITE_RULES,

@@ -13,10 +13,10 @@ type FrameSession = {
 
 /**
  * Rahmen der Verwaltung einer Live-Runde (docs/KONZEPT-OBERFLAECHE.md), aufgebaut wie der einer Abstimmung: Kopf mit
- * Titel, Stand und lila Themenmarke, rechts "Leinwand öffnen", darunter die Reiter Übersicht und - solange noch
+ * Titel, Stand und lila Themenmarke, rechts "Leinwand öffnen" (und "Bildschirm", wenn es einen Bildschirm-Link gibt), darunter die Reiter Übersicht und - solange noch
  * niemand geantwortet hat - Fragen.
  */
-export default function LiveFrame({ session, isOwner, editable, children }: { session: FrameSession; isOwner: boolean; editable: boolean; children: ReactNode }) {
+export default function LiveFrame({ session, isOwner, editable, screenLink, children }: { session: FrameSession; isOwner: boolean; editable: boolean; screenLink?: string | null; children: ReactNode }) {
   return (
     <Main>
       <div className="mb-4">
@@ -37,6 +37,7 @@ export default function LiveFrame({ session, isOwner, editable, children }: { se
           </div>
           {session.phase !== 'FINISHED' && (
             <div className="flex flex-wrap gap-2">
+              {screenLink && <ButtonLink href={screenLink} external>Bildschirm ↗</ButtonLink>}
               <ButtonLink href={`/live/${session.id}/praesentieren`} variant="primary">Leinwand öffnen</ButtonLink>
             </div>
           )}

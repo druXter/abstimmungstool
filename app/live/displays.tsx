@@ -86,11 +86,11 @@ export function EstimateLine({ values, target, unit }: { values: number[]; targe
   )
 }
 
-/** Bild zur Frage (app/api/live/bild/[imageId]); Größe per className. */
-export function QuestionImage({ imageId, className }: { imageId: string | null; className: string }) {
+/** Bild zur Frage (app/api/live/bild/[imageId]); Größe per className. `screenKey` für den Bildschirm ohne Anmeldung. */
+export function QuestionImage({ imageId, className, screenKey }: { imageId: string | null; className: string; screenKey?: string }) {
   if (!imageId) return null
   // eslint-disable-next-line @next/next/no-img-element -- Bild aus dem eigenen, zugriffsgeschützten Speicher
-  return <img src={`/api/live/bild/${imageId}`} alt="Bild zur Frage" className={`${className} object-contain rounded-lg`} />
+  return <img src={liveImageUrl(imageId, screenKey)} alt="Bild zur Frage" className={`${className} object-contain rounded-lg`} />
 }
 
 /**
@@ -208,4 +208,9 @@ export function RankingList({
       )}
     </div>
   )
+}
+
+/** Adresse eines Bildes zur Frage, auf dem Bildschirm (LiveSession.screenKey) mit dessen Schlüssel. */
+export function liveImageUrl(imageId: string, screenKey?: string): string {
+  return `/api/live/bild/${imageId}${screenKey ? `?k=${encodeURIComponent(screenKey)}` : ''}`
 }

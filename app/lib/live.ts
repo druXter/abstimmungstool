@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto'
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { LivePhase, LiveQuestionKind } from '@prisma/client'
 import { prisma } from './prisma'
@@ -42,6 +42,17 @@ export async function getLiveLevel(user: CurrentUser | null, session: { id: stri
   if (user.role === 'ADMIN' || user.id === session.ownerId) return 'owner'
   const access = await prisma.liveAccess.findUnique({ where: { sessionId_userId: { sessionId: session.id, userId: user.id } }, select: { id: true } })
   return access ? 'moderator' : null
+}
+
+/**
+ * Bildschirm-Link (schema.prisma LiveSession.screenKey): Stimmt `given` mit dem gespeicherten Schlüssel überein? Sieht
+ * dasselbe wie die Leinwand, darf aber nichts steuern - jede Action geht weiter über getLiveLevel.
+ */
+export function screenKeyMatches(stored: string | null, given: unknown): boolean {
+  if (!stored || typeof given !== 'string') return false
+  const a = Buffer.from(stored)
+  const b = Buffer.from(given)
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /** Was eine Frage für die Auswertung braucht. */

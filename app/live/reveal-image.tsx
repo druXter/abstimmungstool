@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { liveImageUrl } from './displays'
 import { REVEAL_COLUMNS, REVEAL_ROWS, REVEAL_TILES, revealedTiles, revealOrder } from '../lib/live-reveal'
 
 /**
@@ -9,7 +10,7 @@ import { REVEAL_COLUMNS, REVEAL_ROWS, REVEAL_TILES, revealedTiles, revealOrder }
  * Geräts daran an (useLiveView).
  */
 export default function RevealImage({
-  imageId, questionId, startedAt, steps, timeLimit, offset, className
+  imageId, questionId, startedAt, steps, timeLimit, offset, className, screenKey
 }: {
   imageId: string
   questionId: string
@@ -18,6 +19,7 @@ export default function RevealImage({
   timeLimit: number | null
   offset: number
   className: string
+  screenKey?: string
 }) {
   const order = useMemo(() => revealOrder(questionId), [questionId])
   const [now, setNow] = useState(() => Date.now())
@@ -33,7 +35,7 @@ export default function RevealImage({
     <div className="flex justify-center">
       <div className="relative">
         {/* eslint-disable-next-line @next/next/no-img-element -- Bild aus dem eigenen, zugriffsgeschützten Speicher */}
-        <img src={`/api/live/bild/${imageId}`} alt="Bild zur Frage, teilweise verdeckt" className={`${className} block w-auto rounded-lg`} />
+        <img src={liveImageUrl(imageId, screenKey)} alt="Bild zur Frage, teilweise verdeckt" className={`${className} block w-auto rounded-lg`} />
         <div
           className="absolute inset-0 grid overflow-hidden rounded-lg" aria-hidden="true" data-testid="reveal-tiles"
           style={{ gridTemplateColumns: `repeat(${REVEAL_COLUMNS}, 1fr)`, gridTemplateRows: `repeat(${REVEAL_ROWS}, 1fr)` }}

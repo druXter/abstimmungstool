@@ -455,6 +455,10 @@ model LiveSession {
   joinLocked        Boolean        @default(false)
   // Bild aufdecken (LiveQuestion.imageReveal): von Hand zusätzlich aufgedeckte Stücke der aktuellen Frage.
   revealSteps       Int            @default(0)
+  // Bildschirm /live/<id>/bildschirm?k=<screenKey> für TV oder Beamer: die Leinwand ohne Anmeldung und ohne Steuerung
+  // (gesteuert wird von "Leinwand öffnen" aus, etwa auf dem Handy), null = kein Bildschirm-Link. Zufällig, neu
+  // erzeugbar - wie Assembly.boardKey.
+  screenKey         String?        @unique
   // Steigt bei jedem Zustandswechsel - daran erkennen die Ansichten beim Long-Polling eine Änderung.
   version           Int            @default(0)
   createdAt         DateTime       @default(now())

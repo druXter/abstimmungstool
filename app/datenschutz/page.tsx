@@ -84,7 +84,8 @@ export default function DatenschutzPage() {
             den von dir gewählten <strong>Spitznamen</strong>, deine Antworten, die Zeit vom Beginn der Frage bis zu
             deiner Antwort und die daraus berechneten Punkte. Dein Browser bekommt eine zufällige Kennung (Cookie{' '}
             <code>live_…</code>, 12 Stunden, siehe Punkt 9), bei uns liegt nur ein nicht umkehrbarer Hash davon. Der
-            Spitzname ist für alle im Raum auf der Leinwand und in der Rangliste sichtbar; wer die Runde verwaltet,
+            Spitzname ist für alle im Raum auf der Leinwand und in der Rangliste sichtbar - auch auf einem Bildschirm,
+            den die Verwaltung per Link ohne Anmeldung öffnet (etwa einem TV); wer die Runde verwaltet,
             sieht zusätzlich auf der Verwaltungsseite die Rangliste mit allen Punkten und jede einzelne Antwort (auch
             als CSV-Export); das gilt auch für Konten, mit denen die Runde zum gemeinsamen Moderieren geteilt ist.
             Wähle daher am besten keinen vollen Namen. Ein Konto brauchst du nicht. Bei einer Wortwolke erscheint dein
