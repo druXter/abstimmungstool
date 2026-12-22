@@ -1,17 +1,20 @@
 import { notFound, redirect } from 'next/navigation'
+import { aiConfigured } from 'suite-kit'
 import { prisma } from '../../../lib/prisma'
 import { getCurrentUser } from '../../../lib/auth'
 import { getLiveLevel } from '../../../lib/live'
+import { canCreatePolls } from '../../../lib/permissions'
 import { updateLive } from '../../../live-actions'
 import QuestionsEditor from '../../questions-editor'
+import TeamModeField from '../../team-mode-field'
 import { ButtonLink, inputClass, labelClass, SubmitButton, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
 
 export const dynamic = 'force-dynamic'
 
-export default async function EditLivePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ fehler?: string }> }) {
+export default async function EditLivePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ fehler?: string; kopie?: string }> }) {
   const { id } = await params
-  const { fehler } = await searchParams
+  const { fehler, kopie } = await searchParams
   const session = await prisma.liveSession.findUnique({
     where: { id },
     include: {
@@ -34,6 +37,7 @@ export default async function EditLivePage({ params, searchParams }: { params: P
     <LiveFrame session={session} isOwner={level === 'owner'} editable>
       <div className="space-y-6">
         {fehler === 'leer' && <Notice tone="error">Bitte gib einen Titel und mindestens eine Frage mit zwei Antworten ein.</Notice>}
+        {kopie === '1' && <Notice tone="success">Kopie angelegt, mit eigener PIN und ohne Teilnehmende. Hier kannst du sie abwandeln - oder gleich zur Übersicht und losspielen.</Notice>}
 
         <form action={updateLive} className="space-y-4">
           <input type="hidden" name="sessionId" value={id} />
@@ -41,7 +45,9 @@ export default async function EditLivePage({ params, searchParams }: { params: P
             <label htmlFor="live-title" className={labelClass}>Titel</label>
             <input id="live-title" name="title" required maxLength={200} defaultValue={session.title} className={inputClass} />
           </div>
+          <TeamModeField checked={session.teamMode} />
           <QuestionsEditor
+            ai={user && canCreatePolls(user) ? aiConfigured() : null}
             initial={session.questions.map(q => ({
               text: q.text,
               kind: q.kind,

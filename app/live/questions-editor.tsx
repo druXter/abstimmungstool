@@ -1,7 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LiveQuestionKind } from '@prisma/client'
+import type { ImportedQuestion } from '../lib/live-import'
+import QuestionTools from './question-tools'
 import { ANSWER_STYLES, AnswerShape } from './shapes'
 
 export type EditorQuestion = {
@@ -44,6 +46,11 @@ function emptyQuestion(): EditorQuestion {
   }
 }
 
+/** Noch nichts eingetragen - macht beim Übernehmen fertiger Fragen Platz. */
+function isBlank(q: EditorQuestion & { preview: string | null }): boolean {
+  return !q.text.trim() && !q.imageId && !q.preview && !q.target.trim() && q.answers.every(a => !a.label.trim())
+}
+
 /**
  * Verkleinert ein Bild im Browser und kodiert es als JPEG neu: kleinere Uploads, und EXIF-Daten
  * (z.B. der Aufnahmeort eines Handyfotos) fallen dabei weg. Transparenz wird weiß hinterlegt.
@@ -72,12 +79,24 @@ async function shrinkImage(file: File): Promise<File> {
 /**
  * Fragen einer Live-Runde bearbeiten: Text, Art, Zeitlimit, je nach Art Antworten (mit richtigen),
  * richtige Freitext-Antworten oder Schätzwert, optional ein Bild (auch zum Aufdecken). Die Felder heißen q<i>_… (gelesen von parseQuestions in
- * app/live-actions.ts) und werden nach jedem Verschieben/Löschen neu durchnummeriert.
+ * app/live-actions.ts) und werden nach jedem Verschieben/Löschen neu durchnummeriert. Darüber: Fragen aus Text oder von
+ * der KI übernehmen (question-tools.tsx, dort auch `ai`).
  */
-export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[] }) {
+export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuestion[]; ai: boolean | null }) {
   // Stabile Schlüssel, damit React beim Verschieben die richtigen Felder (auch die Dateiauswahl) behält.
   const [questions, setQuestions] = useState(() => (initial?.length ? initial : [emptyQuestion()]).map((q, i) => ({ ...q, key: i, preview: null as string | null })))
-  const [nextKey, setNextKey] = useState(questions.length)
+  const nextKey = useRef(questions.length)
+  // Stand für addQuestions: Der KI-Vorschlag kommt erst Sekunden nach dem Klick, bis dahin kann weitergetippt worden sein.
+  const latest = useRef(questions)
+  useEffect(() => { latest.current = questions }, [questions])
+
+  /** Fertige Fragen anhängen (leere weichen), höchstens bis MAX_QUESTIONS. Gibt zurück, wie viele gepasst haben. */
+  const addQuestions = (incoming: ImportedQuestion[]): number => {
+    const kept = latest.current.filter(q => !isBlank(q))
+    const taken = incoming.slice(0, MAX_QUESTIONS - kept.length)
+    if (taken.length > 0) setQuestions([...kept, ...taken.map(q => ({ ...emptyQuestion(), ...q, key: nextKey.current++, preview: null }))])
+    return taken.length
+  }
 
   const update = (index: number, change: (q: EditorQuestion) => Partial<EditorQuestion & { preview: string | null }>) =>
     setQuestions(qs => qs.map((q, i) => (i === index ? { ...q, ...change(q) } : q)))
@@ -108,11 +127,12 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
 
   return (
     <div className="space-y-4">
+      <QuestionTools onAdd={addQuestions} ai={ai} />
       {questions.map((q, i) => {
         const hasAnswers = q.kind === 'CHOICE' || q.kind === 'MULTI' || q.kind === 'RANKING'
         const ranking = q.kind === 'RANKING'
         return (
-          <fieldset key={q.key} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 space-y-3">
+          <fieldset key={q.key} className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 space-y-3">
             <legend className="text-sm font-medium px-1">Frage {i + 1}</legend>
             <div className="flex flex-wrap gap-2 justify-end text-xs">
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="text-blue-700 dark:text-blue-300 hover:underline disabled:opacity-40">nach oben</button>
@@ -320,7 +340,7 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
                   type="file" name={`q${i}_image`} accept="image/jpeg,image/png,image/webp,image/gif"
                   aria-label={`Frage ${i + 1}, Bild`}
                   onChange={e => pickImage(i, e.currentTarget)}
-                  className="text-sm"
+                  className="max-w-full text-sm"
                 />
               </label>
               {q.imageId && <input type="hidden" name={`q${i}_imageId`} value={q.imageId} />}
@@ -364,8 +384,8 @@ export default function QuestionsEditor({ initial }: { initial?: EditorQuestion[
         <button
           type="button"
           onClick={() => {
-            setQuestions(qs => [...qs, { ...emptyQuestion(), key: nextKey, preview: null }])
-            setNextKey(k => k + 1)
+            const key = nextKey.current++
+            setQuestions(qs => [...qs, { ...emptyQuestion(), key, preview: null }])
           }}
           className="text-sm font-medium text-blue-700 dark:text-blue-300 hover:underline"
         >

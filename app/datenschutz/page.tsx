@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -88,7 +88,8 @@ export default function DatenschutzPage() {
             den die Verwaltung per Link ohne Anmeldung öffnet (etwa einem TV); wer die Runde verwaltet,
             sieht zusätzlich auf der Verwaltungsseite die Rangliste mit allen Punkten und jede einzelne Antwort (auch
             als CSV-Export); das gilt auch für Konten, mit denen die Runde zum gemeinsamen Moderieren geteilt ist.
-            Wähle daher am besten keinen vollen Namen. Ein Konto brauchst du nicht. Bei einer Wortwolke erscheint dein
+            Wähle daher am besten keinen vollen Namen. Spielt ihr in Teams, gilt das für den Teamnamen und für die
+            freiwillige Angabe, wer mitspielt. Ein Konto brauchst du nicht. Bei einer Wortwolke erscheint dein
             Begriff, bei einer Freitext-Frage nach der Auflösung deine Antwort ohne Namen auf der Leinwand; die
             Verwaltung kann einzelne Begriffe und Antworten ausblenden.
           </p>
@@ -293,10 +294,10 @@ export default function DatenschutzPage() {
             Abstimmen mit immer neuen Kennungen zu verhindern, zählen wir fehlgeschlagene Anmeldeversuche,
             Passwort-Reset-Anfragen, angeforderte Bestätigungslinks, eingegebene Zugangscodes, erste Stimmabgaben in
             offenen Abstimmungen, eingegebene PINs und Beitritte bei Live-Runden sowie abgegebene Fragebögen; außerdem
-            KI-Zusammenfassungen je Verwaltungskonto und Fragebogen (ohne IP-Adresse). Dazu wird
+            KI-Zusammenfassungen je Verwaltungskonto und Fragebogen und KI-Vorschläge für Quizfragen je Verwaltungskonto (ohne IP-Adresse). Dazu wird
             deine <strong>IP-Adresse</strong> (bei IPv6 zusätzlich ihr Netzanteil, das /64-Präfix) ausgelesen und zusammen mit der eingegebenen E-Mail-Adresse bzw. der
             Kennung der Abstimmung <strong>nur als nicht umkehrbarer Hash</strong> für ein kurzes Zeitfenster
-            (15 Minuten, 1 Stunde, bei KI-Zusammenfassungen bis 24 Stunden) gespeichert; veraltete Zähler werden nach spätestens 24 Stunden entfernt. Mit
+            (15 Minuten, 1 Stunde, bei KI-Funktionen bis 24 Stunden) gespeichert; veraltete Zähler werden nach spätestens 24 Stunden entfernt. Mit
             deiner Stimme wird die IP-Adresse nicht verknüpft. Rechtsgrundlage ist unser
             berechtigtes Interesse an der Sicherheit der Anwendung (Art. 6 Abs. 1 lit. f DSGVO).
           </p>
@@ -340,6 +341,11 @@ export default function DatenschutzPage() {
             <li><code>invite_link</code> - nur kurz (2 Minuten), wenn ein Konto einen Einladungslink zum Weitergeben angezeigt bekommt</li>
           </ul>
           <p className="mt-2">
+            <strong>Ton bei Live-Runden:</strong> Schaltet jemand auf der Leinwand oder dem Bildschirm den Ton ein oder
+            aus, merkt sich der Browser dort diese Einstellung (lokaler Speicher, <code>live-ton</code>). Sie enthält
+            keine Angaben zu Personen und wird nicht an uns übertragen.
+          </p>
+          <p className="mt-2">
             <strong>Installation als App:</strong> Die Anwendung lässt sich auf dem Gerät als App installieren. Dafür
             registriert dein Browser einen Service Worker. Er speichert ausschließlich eine statische Seite
             (&quot;Du bist offline&quot;) zwischen - keine deiner Abstimmungen, keine Konto- oder Verwaltungsseiten und
@@ -381,6 +387,8 @@ export default function DatenschutzPage() {
             Addendum von OpenAI). Die Verarbeitung kann auch bei OpenAI, L.L.C. in den USA stattfinden; dafür gelten die
             Standardvertragsklauseln der EU-Kommission (Art. 46 Abs. 2 lit. c DSGVO). Mehr unter{' '}
             <a href="https://openai.com/policies/data-processing-addendum/" className="underline">openai.com/policies/data-processing-addendum</a>.
+            Lässt sich die Verwaltung Quizfragen für eine Live-Runde vorschlagen, gehen nur das eingegebene Thema, die
+            Anzahl und die Schwierigkeit an OpenAI - keine Angaben zu Teilnehmenden.
           </p>
           <p className="mt-2">
             <strong>Hosting:</strong> Diese Anwendung wird auf einem vom Verantwortlichen selbst betriebenen und

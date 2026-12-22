@@ -19,7 +19,7 @@ function cookieName(sessionId: string): string {
 export async function currentPlayer(sessionId: string) {
   const token = (await cookies()).get(cookieName(sessionId))?.value
   if (!token) return null
-  return prisma.livePlayer.findFirst({ where: { tokenHash: hashToken(token), sessionId }, select: { id: true, nickname: true } })
+  return prisma.livePlayer.findFirst({ where: { tokenHash: hashToken(token), sessionId }, select: { id: true, nickname: true, members: true } })
 }
 
 /** Nur aus Server Actions: Token erzeugen, Cookie setzen und den Hash zum Speichern zurückgeben. */

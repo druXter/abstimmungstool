@@ -12,11 +12,13 @@ import { describeResponse, formatNumber, getLiveLevel, isCorrectResponse, LIVE_K
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const session = await prisma.liveSession.findUnique({ where: { id }, select: { id: true, ownerId: true, title: true, _count: { select: { players: true } } } })
+  const session = await prisma.liveSession.findUnique({ where: { id }, select: { id: true, ownerId: true, title: true, teamMode: true, _count: { select: { players: true } } } })
   if (!session || !(await getLiveLevel(await getCurrentUser(), session))) return new Response('Not found', { status: 404 })
 
   const { questions, standings } = await loadLiveResults(id)
-  const rows: string[][] = [['Live-Runde', session.title], ['Teilnehmende', String(session._count.players)], []]
+  // Team-Modus: ein Spitzname ist ein Team, dazu die Spalte "Wer spielt mit?".
+  const name = session.teamMode ? 'Team' : 'Spitzname'
+  const rows: string[][] = [['Live-Runde', session.title], [session.teamMode ? 'Teams' : 'Teilnehmende', String(session._count.players)], []]
 
   rows.push(['Nr', 'Frage', 'Art', 'Antwort / Wert', 'Anzahl', 'Richtig'])
   for (const [i, q] of questions.entries()) {
@@ -46,10 +48,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   if (standings.length > 0 && questions.some(q => q.quiz)) {
-    rows.push([], ['Platz', 'Spitzname', 'Punkte'], ...standings.map(s => [String(s.rank), s.nickname, String(s.score)]))
+    rows.push([], ['Platz', name, 'Punkte', ...(session.teamMode ? ['Wer spielt mit?'] : [])], ...standings.map(s => [String(s.rank), s.nickname, String(s.score), ...(session.teamMode ? [s.members ?? ''] : [])]))
   }
 
-  rows.push([], ['Spitzname', 'Nr', 'Frage', 'Antwort', 'Richtig', 'Punkte', 'Antwortzeit (s)', 'Ausgeblendet'])
+  rows.push([], [name, 'Nr', 'Frage', 'Antwort', 'Richtig', 'Punkte', 'Antwortzeit (s)', 'Ausgeblendet'])
   for (const [i, q] of questions.entries()) {
     for (const r of [...q.responses].sort((a, b) => a.player.nickname.localeCompare(b.player.nickname, 'de'))) {
       rows.push([

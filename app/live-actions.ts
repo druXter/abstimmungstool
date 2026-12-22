@@ -3,15 +3,18 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { Prisma, type LiveQuestionKind } from '@prisma/client'
+import { aiConfigured, askAi } from 'suite-kit'
 import { prisma } from './lib/prisma'
 import { generateToken, getCurrentUser, requireUser } from './lib/auth'
 import { canCreatePolls } from './lib/permissions'
 import { formString, normalizeEmail } from './lib/form'
-import { clientIp, liveJoinRules, livePinRules, refund, reserve } from './lib/throttle'
+import { clientIp, liveJoinRules, livePinRules, quizRules, refund, reserve } from './lib/throttle'
 import { currentPlayer, issuePlayerToken } from './lib/live-player'
 import { deleteUnusedImages, readImage } from './lib/live-images'
+import { AI_DIFFICULTIES, AI_MAX_QUESTIONS, AI_MAX_TOPIC_LENGTH, quizTask, readQuizQuestions, type AiDifficulty } from './lib/live-ai'
+import type { ImportedQuestion } from './lib/live-import'
 import {
-  ANSWER_GRACE_MS, cleanNickname, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isFullRanking, isQuiz,
+  ANSWER_GRACE_MS, cleanMembers, cleanNickname, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isFullRanking, isQuiz,
   LIVE_QUESTION_KINDS, MAX_ANSWER_LENGTH, MAX_ANSWERS, MAX_PLAYERS, MAX_QUESTION_LENGTH, MAX_QUESTIONS, MIN_ANSWERS,
   nicknameKey, notifyLive, pointsFor, settleQuestion, textMatches, TIME_LIMITS, type LiveControl, type LiveLevel
 } from './lib/live'
@@ -135,7 +138,7 @@ export async function createLive(formData: FormData) {
 
   const pin = await freePin()
   const session = await prisma.$transaction(async tx => {
-    const created = await tx.liveSession.create({ data: { title, ownerId: user.id, pin } })
+    const created = await tx.liveSession.create({ data: { title, ownerId: user.id, pin, teamMode: formData.get('teamMode') === 'on' } })
     await writeQuestions(tx, created.id, questions)
     return created
   }, { timeout: 20_000 })
@@ -157,11 +160,69 @@ export async function updateLive(formData: FormData) {
   await prisma.$transaction(async tx => {
     await tx.liveQuestion.deleteMany({ where: { sessionId: session.id } })
     await writeQuestions(tx, session.id, questions)
-    await tx.liveSession.update({ where: { id: session.id }, data: { title, version: { increment: 1 } } })
+    await tx.liveSession.update({ where: { id: session.id }, data: { title, teamMode: formData.get('teamMode') === 'on', version: { increment: 1 } } })
   }, { timeout: 20_000 })
   await deleteUnusedImages(session.id)
   notifyLive(session.id)
   redirect(`/live/${session.id}/verwalten?gespeichert=1`)
+}
+
+/**
+ * Runde duplizieren (wie duplicatePoll): Fragen, Bilder und Team-Modus in eine neue Runde des angemeldeten Kontos, ohne
+ * Teilnehmende, Antworten, geteilte Konten und Bildschirm-Link - danach gleich in den Editor, zum Abwandeln.
+ */
+export async function copyLive(formData: FormData) {
+  const source = await manageableSession(formString(formData, 'sessionId', 50))
+  const user = await getCurrentUser()
+  if (!source || !user || !canCreatePolls(user)) return
+
+  const pin = await freePin()
+  const copy = await prisma.$transaction(async tx => {
+    const created = await tx.liveSession.create({
+      data: { title: `${source.title} (Kopie)`.slice(0, MAX_TITLE_LENGTH), ownerId: user.id, pin, teamMode: source.teamMode }
+    })
+    const questions = await tx.liveQuestion.findMany({
+      where: { sessionId: source.id },
+      orderBy: { position: 'asc' },
+      include: { image: { select: { type: true, data: true } }, answers: { orderBy: { position: 'asc' } } }
+    })
+    // Eigene Bild-Zeilen: Wird das Original gelöscht oder bearbeitet, bleiben die Bilder der Kopie.
+    for (const { position, text, kind, timeLimit, target, tolerance, unit, imageReveal, image, answers } of questions) {
+      const imageId = image ? (await tx.liveImage.create({ data: { sessionId: created.id, type: image.type, data: image.data } })).id : null
+      await tx.liveQuestion.create({
+        data: {
+          sessionId: created.id, position, text, kind, timeLimit, target, tolerance, unit, imageId, imageReveal,
+          answers: { create: answers.map(a => ({ position: a.position, label: a.label, isCorrect: a.isCorrect })) }
+        }
+      })
+    }
+    return created
+  }, { timeout: 20_000 })
+  redirect(`/live/${copy.id}/bearbeiten?kopie=1`)
+}
+
+export type QuizSuggestion = { ok: true; questions: ImportedQuestion[] } | { ok: false; reason: 'invalid' | 'off' | 'viele' | 'fehler' }
+
+/**
+ * KI-Vorschläge für Quizfragen (app/lib/live-ai.ts) an den Editor zurückgeben. Speichert nichts: Die Fragen stehen
+ * danach zum Prüfen im Formular. Nur auf Knopfdruck und nur für Konten, die Runden anlegen dürfen.
+ */
+export async function suggestLiveQuestions(topic: string, count: number, difficulty: AiDifficulty): Promise<QuizSuggestion> {
+  const user = await getCurrentUser()
+  if (!user || !canCreatePolls(user)) return { ok: false, reason: 'invalid' }
+  if (
+    typeof topic !== 'string' || !topic.trim() || topic.length > AI_MAX_TOPIC_LENGTH || !AI_DIFFICULTIES.includes(difficulty) ||
+    !Number.isInteger(count) || count < 1 || count > AI_MAX_QUESTIONS
+  ) return { ok: false, reason: 'invalid' }
+  if (!aiConfigured()) return { ok: false, reason: 'off' }
+  if (!(await reserve(quizRules(user.id)))) return { ok: false, reason: 'viele' }
+
+  const label = 'Quizfragen'
+  const answer = await askAi(quizTask({ topic, count, difficulty }), { label })
+  if (answer === null) return { ok: false, reason: 'fehler' }
+  const questions = readQuizQuestions(answer, count)
+  if (!questions) console.error(`${label}: Antwort von OpenAI passt nicht zum Schema`)
+  return questions?.length ? { ok: true, questions } : { ok: false, reason: 'fehler' }
 }
 
 /** Zurück in die Lobby: Teilnehmende und Antworten weg, neue PIN - für die nächste Runde mit denselben Fragen. */
@@ -299,10 +360,13 @@ export async function judgeLiveText(sessionId: string, questionId: string, key: 
 export async function joinLive(formData: FormData) {
   const pin = formString(formData, 'pin', 20).replace(/\D/g, '')
   const rawName = formString(formData, 'nickname', 100)
+  // Nur für die Beschriftung ("Teamname"): aus dem Link bzw. QR-Code, ab der richtigen PIN aus der Runde selbst.
+  let team = formData.get('team') === '1'
   const back = (error: string) => {
     const params = new URLSearchParams({ fehler: error })
     if (pin) params.set('pin', pin)
     if (rawName) params.set('name', rawName.slice(0, 40))
+    if (team) params.set('team', '1')
     return `/live?${params}`
   }
 
@@ -313,6 +377,7 @@ export async function joinLive(formData: FormData) {
   const session = pin.length === 6 ? await prisma.liveSession.findUnique({ where: { pin } }) : null
   if (!session || session.phase === 'FINISHED') redirect(back('pin'))
   await refund(pinRules)
+  team = session.teamMode
 
   if (await currentPlayer(session.id)) redirect(`/live/${session.id}`)
   if (session.joinLocked) redirect(back('zu'))
@@ -335,6 +400,19 @@ export async function joinLive(formData: FormData) {
 
   notifyLive(session.id, 'activity')
   redirect(`/live/${session.id}`)
+}
+
+/** Team-Modus: "Wer spielt mit?" aus der Lobby - freiwillig, leer löscht den Eintrag. */
+export async function saveTeamMembers(sessionId: string, members: string): Promise<boolean> {
+  if (typeof sessionId !== 'string' || typeof members !== 'string') return false
+  const player = await currentPlayer(sessionId)
+  if (!player) return false
+  const { count } = await prisma.livePlayer.updateMany({
+    where: { id: player.id, session: { teamMode: true, phase: 'LOBBY' } },
+    data: { members: cleanMembers(members) }
+  })
+  if (count > 0) notifyLive(sessionId, 'activity')
+  return count > 0
 }
 
 export type AnswerResult = { ok: true } | { ok: false; reason: 'gone' | 'late' | 'invalid' }

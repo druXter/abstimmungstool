@@ -23,6 +23,8 @@ export const LIVE_KIND_LABELS: Record<LiveQuestionKind, string> = {
   CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', RANKING: 'Rangfolge', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext'
 }
 export const MAX_NICKNAME_LENGTH = 24
+/** Team-Modus: "Wer spielt mit?" */
+export const MAX_MEMBERS_LENGTH = 120
 export const MAX_PLAYERS = 500
 /** Auswahl beim Anlegen, in Sekunden. 0 = ohne Zeitlimit. */
 export const TIME_LIMITS = [5, 10, 20, 30, 60, 90, 120, 240] as const
@@ -176,6 +178,12 @@ export function nicknameKey(nickname: string): string {
 export function cleanNickname(input: string): string | null {
   const name = input.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').replace(/\s+/g, ' ').trim()
   return name === '' ? null : name.slice(0, MAX_NICKNAME_LENGTH)
+}
+
+/** Team-Modus, "Wer spielt mit?" (LivePlayer.members): wie Spitznamen bereinigt, nur länger. Leer -> null. */
+export function cleanMembers(input: string): string | null {
+  const members = input.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').replace(/\s+/g, ' ').trim()
+  return members === '' ? null : members.slice(0, MAX_MEMBERS_LENGTH).trim()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -360,17 +368,17 @@ export async function controlLive(sessionId: string, op: LiveControl, version: n
 // ---------------------------------------------------------------------------------------
 // Punktestand
 
-export type Standing = { playerId: string; nickname: string; score: number; rank: number }
+export type Standing = { playerId: string; nickname: string; members: string | null; score: number; rank: number }
 
 /** Alle Teilnehmenden nach Punkten, gleiche Punkte = gleicher Platz (1, 1, 3). */
 export async function standings(sessionId: string): Promise<Standing[]> {
   const [players, sums] = await Promise.all([
-    prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true, members: true }, orderBy: { createdAt: 'asc' } }),
     prisma.liveResponse.groupBy({ by: ['playerId'], where: { player: { sessionId } }, _sum: { points: true } })
   ])
   const score = new Map(sums.map(s => [s.playerId, s._sum.points ?? 0]))
   const sorted = players
-    .map(p => ({ playerId: p.id, nickname: p.nickname, score: score.get(p.id) ?? 0 }))
+    .map(p => ({ playerId: p.id, nickname: p.nickname, members: p.members, score: score.get(p.id) ?? 0 }))
     .sort((a, b) => b.score - a.score)
   return sorted.map(row => ({ ...row, rank: sorted.findIndex(other => other.score === row.score) + 1 }))
 }
@@ -565,6 +573,8 @@ export type LiveView = {
   version: number
   pin: string | null
   joinLocked: boolean
+  /** Ein Handy pro Team (LiveSession.teamMode): nur andere Beschriftungen und "Wer spielt mit?". */
+  teamMode: boolean
   questionCount: number
   /** Nummer der aktuellen Frage (0-basiert), -1 in der Lobby. */
   index: number
@@ -606,12 +616,13 @@ export type LiveView = {
     ranking?: { rows: RankingRow[]; solution: string[] | null; correctCount: number }
   }
   /** Nur Leinwand: alle Teilnehmenden (Lobby, zum Entfernen). */
-  players?: { id: string; nickname: string }[]
+  players?: { id: string; nickname: string; members: string | null }[]
   /** Rangliste (Leinwand: Top 5 bzw. Top 10 am Ende). */
   leaderboard?: Standing[]
   /** Nur Teilnehmende: eigener Stand (score/rank nur ab der Auflösung, sonst 0). */
   me?: {
     nickname: string
+    members: string | null
     score: number
     rank: number
     answered: boolean
@@ -646,8 +657,8 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
 
   const [players, playerCount, responses, table] = await Promise.all([
     host
-      ? prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true }, orderBy: { createdAt: 'asc' } })
-      : prisma.livePlayer.findMany({ where: { id: playerId, sessionId }, select: { id: true, nickname: true } }),
+      ? prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true, members: true }, orderBy: { createdAt: 'asc' } })
+      : prisma.livePlayer.findMany({ where: { id: playerId, sessionId }, select: { id: true, nickname: true, members: true } }),
     prisma.livePlayer.count({ where: { sessionId } }),
     current
       ? prisma.liveResponse.findMany({
@@ -710,6 +721,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
     version: session.version,
     pin: session.pin,
     joinLocked: session.joinLocked,
+    teamMode: session.teamMode,
     questionCount: session.questions.length,
     index: session.currentIndex,
     playerCount,
@@ -726,6 +738,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
     const response = responses.find(r => r.playerId === playerId) ?? null
     view.me = {
       nickname: players[0].nickname,
+      members: players[0].members,
       score: mine?.score ?? 0,
       rank: mine?.rank ?? 0,
       answered: !!response,

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import type { LiveView } from '../../lib/live'
-import { answerLive, type LiveAnswerInput } from '../../live-actions'
+import { answerLive, saveTeamMembers, type LiveAnswerInput } from '../../live-actions'
 import { useCountdown, useLiveView } from '../use-live-view'
 import { ANSWER_STYLES, AnswerShape } from '../shapes'
 import { EstimateSummary, formatDe, QuestionImage, RankingList, WordCloud } from '../displays'
@@ -71,9 +71,13 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
       {status === 'offline' && <p className="text-center text-amber-300 text-sm">Verbindung unterbrochen - versuche es weiter …</p>}
 
       <div className="grow flex flex-col justify-center gap-4 py-6">
-        {view.phase === 'LOBBY' && (
+        {view.phase === 'LOBBY' && (view.teamMode ? (
+          <Center title={`Ihr seid dabei, ${me.nickname}!`} text="Gleich geht es los - schaut nach vorn auf die Leinwand.">
+            <TeamMembers sessionId={sessionId} saved={me.members ?? ''} onSaved={refresh} />
+          </Center>
+        ) : (
           <Center title={`Du bist dabei, ${me.nickname}!`} text="Gleich geht es los - schau nach vorn auf die Leinwand." />
-        )}
+        ))}
 
         {view.phase === 'QUESTION' && q && (
           answered ? (
@@ -283,6 +287,40 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <main className="min-h-[85vh] bg-gray-900 text-white px-4 py-4 flex flex-col max-w-xl mx-auto w-full rounded-none sm:rounded-lg">{children}</main>
+}
+
+/** Team-Modus, Lobby: "Wer spielt mit?" - freiwillig, steht dann neben dem Teamnamen auf der Leinwand. */
+function TeamMembers({ sessionId, saved, onSaved }: { sessionId: string; saved: string; onSaved: () => void }) {
+  const [value, setValue] = useState(saved)
+  const [state, setState] = useState<'idle' | 'saved' | 'failed'>('idle')
+  const [pending, startTransition] = useTransition()
+
+  return (
+    <form
+      className="mx-auto max-w-sm space-y-2 pt-6 text-left"
+      onSubmit={e => {
+        e.preventDefault()
+        startTransition(async () => {
+          const ok = await saveTeamMembers(sessionId, value).catch(() => false)
+          setState(ok ? 'saved' : 'failed')
+          if (ok) onSaved()
+        })
+      }}
+    >
+      <label htmlFor="team-members" className="block text-sm font-medium">Wer spielt mit? (freiwillig)</label>
+      <div className="flex gap-2">
+        <input
+          id="team-members" value={value} maxLength={120} autoComplete="off" placeholder="z.B. Anna, Ben und Cem"
+          onChange={e => { setValue(e.target.value); setState('idle') }}
+          className="min-w-0 grow rounded-lg bg-white p-2 text-gray-900"
+        />
+        <button type="submit" disabled={pending} className="rounded-lg bg-white px-4 font-bold text-gray-900 disabled:opacity-50">Speichern</button>
+      </div>
+      <p className="text-sm text-gray-300" role="status">
+        {state === 'saved' ? 'Gespeichert ✓' : state === 'failed' ? 'Das hat nicht geklappt - läuft die Runde schon?' : 'Erscheint auf der Leinwand und in den Ergebnissen.'}
+      </p>
+    </form>
+  )
 }
 
 function Center({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {

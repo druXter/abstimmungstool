@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useWakeLock } from 'suite-kit/ui'
 import type { LiveAnswerView, LiveView } from '../../../lib/live'
 import { controlLiveAction, hideLiveWord, judgeLiveText, kickLivePlayer } from '../../../live-actions'
 import { useCountdown, useLiveView } from '../../use-live-view'
+import { useLiveSound } from '../../sound'
 import { ANSWER_STYLES, AnswerShape } from '../../shapes'
 import QrCode from '../../../ui/qr-code'
 import { EstimateLine, EstimateSummary, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
@@ -16,7 +17,8 @@ import RevealImage from '../../reveal-image'
  * mit Countdown, Auflösung, Rangliste, Siegertreppchen. Weiterschalten nur hier; die Antwort auf
  * jeden Klick kommt über das Long-Polling zurück (useLiveView). Mit `screenKey` ist es der Bildschirm
  * (/live/<id>/bildschirm, ohne Anmeldung): dieselbe Ansicht ohne Knöpfe und ohne Links in die Verwaltung - gesteuert
- * wird dann von einer Leinwand auf einem anderen Gerät, etwa dem Handy. Beide halten den Bildschirm wach.
+ * wird dann von einer Leinwand auf einem anderen Gerät, etwa dem Handy. Beide halten den Bildschirm wach und können
+ * Musik und Töne abspielen (useLiveSound, je Gerät ein- und ausschaltbar).
  */
 export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { sessionId: string; initial: LiveView; joinUrl: string; screenKey?: string }) {
   const { view, status, offset, refresh } = useLiveView(sessionId, true, initial, screenKey)
@@ -27,6 +29,8 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
   // Freitext bei der Auflösung: ausgewählte Antwort (zum Werten oder Ausblenden).
   const [picked, setPicked] = useState<{ questionId: string; key: string; text: string } | null>(null)
   const remaining = useCountdown(view.question?.endsAt ?? null, offset)
+  const soundButton = useRef<HTMLButtonElement>(null)
+  const sound = useLiveSound(status === 'gone' ? null : view.phase, view.index, remaining, soundButton)
 
   const control = (op: 'next' | 'finish' | 'lock' | 'unlock' | 'uncover') =>
     startTransition(async () => {
@@ -72,6 +76,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
     return <Shell><p className="text-2xl text-center">{screen ? 'Dieser Bildschirm-Link gilt nicht mehr.' : 'Diese Live-Runde gibt es nicht mehr.'}</p></Shell>
   }
 
+  const people = !view.teamMode ? 'Teilnehmende' : view.playerCount === 1 ? 'Team' : 'Teams'
   const q = view.question
   const isLast = view.index >= view.questionCount - 1
   const nextLabel =
@@ -87,8 +92,14 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
         <span className="font-semibold text-white truncate">{view.title}</span>
         <span className="flex items-center gap-3">
           {view.index >= 0 && view.phase !== 'FINISHED' && <span>Frage {view.index + 1} von {view.questionCount}</span>}
-          <span>{view.playerCount} dabei</span>
+          <span>{view.playerCount}{view.teamMode ? ` ${people}` : ''} dabei</span>
           {status === 'offline' && <span className="text-amber-300">Verbindung unterbrochen …</span>}
+          <button
+            ref={soundButton} type="button" onClick={sound.toggle} title="Musik in der Lobby, Countdown und Klänge auf diesem Gerät"
+            className="rounded bg-white/10 px-2 py-1 hover:bg-white/20"
+          >
+            {sound.on ? '🔊 Ton aus' : '🔇 Ton an'}
+          </button>
           <button type="button" onClick={fullscreen} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20">Vollbild</button>
           {!screen && <Link href={`/live/${sessionId}/verwalten`} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20">Verwaltung</Link>}
         </span>
@@ -100,20 +111,21 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
             <div className="space-y-4">
               <p className="text-xl text-gray-300">Mitmachen auf <span className="font-semibold text-white">{joinUrl.replace(/^https?:\/\//, '')}</span> mit der PIN</p>
               <p className="text-7xl md:text-9xl font-black tracking-widest" aria-label="PIN">{view.pin?.replace(/(\d{3})(\d{3})/, '$1 $2') ?? '…'}</p>
+              {view.teamMode && <p className="text-xl text-gray-300">Ein Handy pro Team - gebt dort euren <span className="font-semibold text-white">Teamnamen</span> ein.</p>}
               {view.joinLocked && <p className="text-amber-300 font-semibold">Beitritt ist gesperrt.</p>}
             </div>
             {view.pin && (
               <div className="rounded-lg bg-white p-3 justify-self-center">
-                <QrCode value={`${joinUrl}?pin=${view.pin}`} label="QR-Code zum Beitreten" size={220} />
+                <QrCode value={`${joinUrl}?pin=${view.pin}${view.teamMode ? '&team=1' : ''}`} label="QR-Code zum Beitreten" size={220} />
               </div>
             )}
             <div className="md:col-span-2">
-              <h2 className="text-lg font-semibold mb-2">{view.playerCount === 0 ? 'Warte auf Teilnehmende …' : `${view.playerCount} Teilnehmende`}</h2>
-              <ul className="flex flex-wrap gap-2" aria-label="Teilnehmende">
+              <h2 className="text-lg font-semibold mb-2">{view.playerCount === 0 ? `Warte auf ${view.teamMode ? 'Teams' : 'Teilnehmende'} …` : `${view.playerCount} ${people}`}</h2>
+              <ul className="flex flex-wrap gap-2" aria-label={view.teamMode ? 'Teams' : 'Teilnehmende'}>
                 {view.players?.map(p => (
                   <li key={p.id}>
                     {screen ? (
-                      <span className="inline-block rounded-full bg-white/15 px-3 py-1 font-semibold">{p.nickname}</span>
+                      <span className="inline-block rounded-full bg-white/15 px-3 py-1 font-semibold">{p.nickname}<Members of={p} /></span>
                     ) : confirmKick === p.id ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-red-700 px-3 py-1 font-semibold">
                         {p.nickname} entfernen?
@@ -125,7 +137,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
                         type="button" onClick={() => setConfirmKick(p.id)} title="Antippen zum Entfernen"
                         className="rounded-full bg-white/15 px-3 py-1 font-semibold hover:bg-red-700/60"
                       >
-                        {p.nickname}
+                        {p.nickname}<Members of={p} />
                       </button>
                     )}
                   </li>
@@ -147,7 +159,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
             </div>
             <p className="text-lg text-gray-300">
               {view.phase === 'QUESTION'
-                ? `${q.answeredCount} von ${view.playerCount} haben geantwortet`
+                ? `${q.answeredCount} von ${view.playerCount}${view.teamMode ? ` ${people}` : ''} haben geantwortet`
                 : `${q.answeredCount} Antwort${q.answeredCount === 1 ? '' : 'en'}`}
               {q.kind === 'MULTI' && ' · mehrere Antworten möglich'}
               {q.kind === 'RANKING' && (q.quiz ? ' · in die richtige Reihenfolge bringen' : ' · in die eigene Reihenfolge bringen')}
@@ -290,6 +302,11 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
   )
 }
 
+/** Team-Modus: wer mitspielt, klein hinter dem Teamnamen. */
+function Members({ of }: { of: { members: string | null } }) {
+  return of.members ? <span className="text-sm font-normal text-gray-300"> · {of.members}</span> : null
+}
+
 function Shell({ children }: { children: React.ReactNode }) {
   // Deckt Kopfzeile und Fußzeile des Layouts ab - auf dem Beamer zählt jeder Pixel.
   return <main className="fixed inset-0 z-50 overflow-auto bg-gray-900 text-white px-4 md:px-10 py-4 flex flex-col">{children}</main>
@@ -330,7 +347,7 @@ function Ranking({ rows }: { rows: NonNullable<LiveView['leaderboard']> }) {
       {rows.map(row => (
         <li key={row.playerId} className="flex items-center gap-4 rounded-lg bg-white/10 px-4 py-3 text-xl">
           <span className="w-10 text-right font-black">{row.rank}.</span>
-          <span className="grow font-semibold">{row.nickname}</span>
+          <span className="grow font-semibold">{row.nickname}<Members of={row} /></span>
           <span className="tabular-nums">{row.score}</span>
         </li>
       ))}
@@ -349,6 +366,7 @@ function Podium({ rows }: { rows: NonNullable<LiveView['leaderboard']> }) {
         row ? (
           <div key={row.playerId} className="w-40 text-center">
             <p className="font-bold text-xl truncate">{row.nickname}</p>
+            {row.members && <p className="text-sm text-gray-300 line-clamp-2 break-words">{row.members}</p>}
             <p className="text-gray-300 tabular-nums">{row.score} Punkte</p>
             <div className={`${heights[i]} mt-2 rounded-t-lg bg-purple-700 grid place-items-center text-5xl font-black`}>{row.rank}</div>
           </div>

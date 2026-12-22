@@ -459,6 +459,9 @@ model LiveSession {
   // (gesteuert wird von "Leinwand öffnen" aus, etwa auf dem Handy), null = kein Bildschirm-Link. Zufällig, neu
   // erzeugbar - wie Assembly.boardKey.
   screenKey         String?        @unique
+  // Team-Modus: ein Handy pro Team, der Spitzname ist der Teamname (LivePlayer = Team). Ändert nur Beschriftungen und
+  // erlaubt LivePlayer.members - gewertet wird wie sonst.
+  teamMode          Boolean        @default(false)
   // Steigt bei jedem Zustandswechsel - daran erkennen die Ansichten beim Long-Polling eine Änderung.
   version           Int            @default(0)
   createdAt         DateTime       @default(now())
@@ -566,6 +569,8 @@ model LivePlayer {
   session     LiveSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   nickname    String
   nicknameKey String
+  // Nur Team-Modus, freiwillig: wer mitspielt ("Anna, Ben") - vom Team in der Lobby eingetragen.
+  members     String?
   tokenHash   String         @unique
   createdAt   DateTime       @default(now())
   responses   LiveResponse[]

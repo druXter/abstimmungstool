@@ -250,3 +250,14 @@ export function summaryRules(userId: string, surveyId: string): ThrottleRule[] {
     { scope: 'ai:survey', identifier: surveyId, limit: 50, windowMs: 24 * 60 * MINUTE }
   ]
 }
+
+/**
+ * KI-Vorschläge für Quizfragen (suggestLiveQuestions): eigene Zähler, damit Zusammenfassungen und Vorschläge sich nicht
+ * gegenseitig sperren. 15 pro Konto und Stunde reichen zum Nachbessern des Themas, 50 am Tag deckeln die Kosten.
+ */
+export function quizRules(userId: string): ThrottleRule[] {
+  return [
+    { scope: 'ai-quiz:hour', identifier: userId, limit: 15, windowMs: 60 * MINUTE },
+    { scope: 'ai-quiz:day', identifier: userId, limit: 50, windowMs: 24 * 60 * MINUTE }
+  ]
+}

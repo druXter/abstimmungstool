@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation'
+import { aiConfigured } from 'suite-kit'
 import { requireUser } from '../../lib/auth'
 import { canCreatePolls } from '../../lib/permissions'
 import { createLive } from '../../live-actions'
 import QuestionsEditor from '../questions-editor'
+import TeamModeField from '../team-mode-field'
 import { Card, inputClass, labelClass, Main, PageHeader, SubmitButton, Notice } from '../../ui/kit'
 
 export const dynamic = 'force-dynamic'
@@ -25,11 +27,14 @@ export default async function NewLivePage({ searchParams }: { searchParams: Prom
         {fehler === 'leer' && <Notice tone="error">Bitte gib einen Titel und mindestens eine Frage mit zwei Antworten ein.</Notice>}
 
         <form action={createLive} className="space-y-4">
-          <Card>
-            <label htmlFor="live-title" className={labelClass}>Titel</label>
-            <input id="live-title" name="title" required maxLength={200} placeholder="z.B. Vereinsquiz Sommerfest" className={inputClass} />
+          <Card className="space-y-4">
+            <div>
+              <label htmlFor="live-title" className={labelClass}>Titel</label>
+              <input id="live-title" name="title" required maxLength={200} placeholder="z.B. Vereinsquiz Sommerfest" className={inputClass} />
+            </div>
+            <TeamModeField />
           </Card>
-          <QuestionsEditor />
+          <QuestionsEditor ai={aiConfigured()} />
           <div className="flex justify-end">
             <SubmitButton inline>Live-Runde anlegen</SubmitButton>
           </div>

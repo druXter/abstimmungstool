@@ -77,7 +77,8 @@ anlegt und verwaltet (siehe "Konten" unten).
   können sie bearbeiten und schließen.
 * **Live-Runden wie bei Kahoot** - siehe "Live-Runden" unten: mehrere Fragen, die die Verwaltung
   Frage für Frage auf einer Leinwand vorführt; alle antworten gleichzeitig auf dem Handy (PIN +
-  Spitzname, kein Konto), optional als Quiz mit Punkten, Rangliste und Siegertreppchen.
+  Spitzname, kein Konto), optional als Quiz mit Punkten, Rangliste und Siegertreppchen, mit Musik und Tönen oder in
+  Teams (ein Handy pro Team). Fragen lassen sich aus Text übernehmen oder von einer KI vorschlagen, Runden duplizieren.
 * **Fragebögen** - siehe "Fragebögen" unten: mehrere Fragen mit Einfach-/Mehrfachauswahl, Freitext und
   linearer Skala zum Ausfüllen ohne Konto, anonym oder einmal pro Gerät, per Link oder **eingebettet per
   iFrame** in andere Apps (z.B. Feedback in der Campus-App). Optional fasst eine KI (OpenAI) die Freitext-Antworten
@@ -580,6 +581,24 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
 
 * **Anlegen** (`/live/neu`, Creator/Admin, auch über "Meine Abstimmungen"): Titel, bis 50 Fragen mit
   Zeitlimit (5-240 s oder ohne) und optional einem Bild. Bearbeiten nur, solange niemand geantwortet hat.
+* **Duplizieren** (Verwaltungsseite, "Weitere Aktionen"; `copyLive`): neue Runde mit denselben Fragen, eigenen Kopien
+  der Bilder, Team-Modus und neuer PIN, ohne Teilnehmende, Antworten, Freigaben und Bildschirm-Link - danach geht es
+  gleich in den Editor. Auch für Konten mit Freigabe, die Kopie gehört dem Konto, das dupliziert (nicht für Moderatoren).
+* **Fragen aus Text** (Editor, `app/lib/live-import.ts`, läuft im Browser): eine Frage pro Zeile
+  ("Frage / richtige Antwort / falsche Antworten", auch mit `|`, `;` oder Tab aus einer Tabelle) oder Blöcke wie aus einer
+  Notiz oder einem Chat (Frage, darunter die Antworten; richtig mit ✓, `[x]`, `*`, "(richtig)" oder einer Zeile
+  "Antwort: B"). Ist nichts markiert, gilt die erste Antwort als richtig (abschaltbar, dann Umfrage) und die Antworten
+  werden gemischt; mehrere richtige werden zur Mehrfachauswahl, eine einzige Antwort zum Freitext. Übersprungene und
+  gekürzte Zeilen werden gemeldet.
+* **Fragen von der KI** (Editor, `app/lib/live-ai.ts`, `suggestLiveQuestions` über `askAi` aus suite-kit): Thema, Anzahl
+  (bis 20) und Schwierigkeit → Auswahlfragen mit einer richtigen und drei falschen Antworten. An OpenAI gehen nur diese
+  drei Angaben. Ohne `OPENAI_API_KEY` gesperrt; höchstens 15 Vorschläge pro Konto und Stunde, 50 pro Tag (`quizRules`).
+  Text und KI hängen die Fragen nur ins Formular (leere Fragen weichen), gespeichert wird erst nach dem Prüfen mit der Runde.
+* **Team-Modus** (`LiveSession.teamMode`): ein Handy pro Team, der Spitzname ist der Teamname. In der Lobby kann das Team
+  freiwillig eintragen, wer mitspielt (`LivePlayer.members`, höchstens 120 Zeichen); das steht auf der Leinwand, im
+  Treppchen, auf der Verwaltungsseite und im CSV. Gewertet wird wie sonst. Link und QR-Code tragen `&team=1`, damit die
+  Beitrittsseite "Teamname" sagt - aus der PIN allein leitet sie das nicht ab, sonst ließen sich dort ohne Drosselung
+  gültige PINs erkennen.
 * **Fragearten** (`LiveQuestion.kind`):
 
   | Art | Handy | Quiz, wenn … | Punkte |
@@ -644,6 +663,10 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
   erzeugen" oder "Abschalten" macht den alten sofort wertlos (ein offener Bildschirm zeigt dann nichts mehr). Wie die Tafel einer Sitzung: zufälliger
   Schlüssel (`LiveSession.screenKey`), Vergleich in konstanter Zeit, kein Referer, kein Cache, kein Index; Bilder
   zur Frage bekommt der Bildschirm mit demselben Schlüssel.
+* **Ton** (`app/live/sound.ts`): Knopf "Ton an"/"Ton aus" auf Leinwand und Bildschirm - Musik in der Lobby, Klang zu
+  Frage, Auflösung und Ergebnis, Ticken in den letzten 5 Sekunden. Im Browser mit Web Audio erzeugt, keine Dateien und
+  keine fremden Aufnahmen. Anfangs aus und je Gerät gemerkt (`localStorage` `live-ton`), damit Leinwand und TV nicht
+  gleichzeitig spielen; Browser erlauben Ton erst nach einem Klick, nach dem Neuladen reicht einer irgendwohin.
 * **Handy:** farbige Knöpfe mit denselben Formen wie auf der Leinwand (Dreieck, Raute, Kreis, Quadrat,
   Stern, Sechseck), die **erste Antwort zählt**, danach "richtig/falsch", Punkte und Platz.
 * **Punkte wie bei Kahoot** (`pointsFor`): richtig = 1000 × (1 − Antwortzeit / Zeitlimit / 2), also
@@ -1122,13 +1145,13 @@ Auto-Schließen und Quorum (`comfort.spec.ts`) und die Terminabstimmung samt Üb
 (`final-date.spec.ts`; rsvp-app spielt dort `tests/e2e/rsvp-server.ts`, Port 2642) und die Live-Runden
 (`live.spec.ts`: Leinwand und mehrere Handys als eigene Browser-Kontexte im Gleichtakt, Punkte,
 Zeitablauf, Entfernen, Berechtigungen; `live-extras.spec.ts`: Mehrfachauswahl, Schätzfrage, Wortwolke,
-Teilen, CSV-Export, Bilder), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
+Teilen, CSV-Export, Bilder; `live-tools.spec.ts`: Duplizieren, Fragen aus Text und von der KI, Ton, Team-Modus), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
 Pflicht und Höchstzahl, Raster am Handy und am Desktop, Auswertung und CSV, Sperre der Fragen, Header und Einbetten in andere Websites - die
 einbettenden Seiten liefern kleine Server auf `localhost:3697-3699` aus) und die Oberfläche der Verwaltung (`admin-ui.spec.ts`: Vorlagen beim Anlegen, Übersicht,
 Reiter samt Token bei Alt-Abstimmungen, Einstellungen, Freigaben, Konto-Menü). Mails fängt ein kleiner
 Test-Mailserver ab (`tests/e2e/mail-server.ts`, Port 2525, ohne TLS/Anmeldung), der jede Mail
 nach `.e2e/mails.jsonl` schreibt. Push-Mitteilungen (`push.spec.ts`) gehen an einen Test-Push-Dienst
-(`tests/e2e/push-server.ts`, Port 2641), die KI-Zusammenfassung (`survey-ai.spec.ts`) an ein Test-Doppel der OpenAI-API (`tests/e2e/ai-server.ts`, Port 2645); die Sicherheits-Header prüft `headers.spec.ts`; der Push-Test prüft die VAPID-Signatur und entschlüsselt den
+(`tests/e2e/push-server.ts`, Port 2641), die KI-Zusammenfassung (`survey-ai.spec.ts`) und die KI-Fragen (`live-tools.spec.ts`) an ein Test-Doppel der OpenAI-API (`tests/e2e/ai-server.ts`, Port 2645); die Sicherheits-Header prüft `headers.spec.ts`; der Push-Test prüft die VAPID-Signatur und entschlüsselt den
 Inhalt mit einer unabhängigen RFC-8291-Implementierung (Dev-Paket `http_ece`). Nicht automatisch
 getestet ist das Einschalten im Browser selbst: Headless-Chromium meldet Mitteilungen immer als
 verweigert.

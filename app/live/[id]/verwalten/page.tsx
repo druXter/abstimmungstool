@@ -3,7 +3,8 @@ import { prisma } from '../../../lib/prisma'
 import { getCurrentUser } from '../../../lib/auth'
 import { baseUrl } from '../../../lib/base-url'
 import { formatNumber, getLiveLevel, LIVE_KIND_LABELS, loadLiveResults } from '../../../lib/live'
-import { deleteLive, resetLive, shareLive, unshareLive, updateLiveScreen } from '../../../live-actions'
+import { copyLive, deleteLive, resetLive, shareLive, unshareLive, updateLiveScreen } from '../../../live-actions'
+import { canCreatePolls } from '../../../lib/permissions'
 import QrCode from '../../../ui/qr-code'
 import { buttonClass, Card, inputClass, Stat, CopyableField, ConfirmForm, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
@@ -52,7 +53,8 @@ export default async function ManageLivePage({
   const { questions, standings } = await loadLiveResults(id)
   const played = questions.some(q => q.responses.length > 0)
   const hasQuiz = questions.some(q => q.quiz)
-  const joinUrl = `${baseUrl()}/live`
+  const canCopy = !!user && canCreatePolls(user)
+  const joinLink = `${baseUrl()}/live?pin=${session.pin}${session.teamMode ? '&team=1' : ''}`
   const hidden = <input type="hidden" name="sessionId" value={id} />
   const screenLink = session.screenKey ? `${baseUrl()}/live/${id}/bildschirm?k=${session.screenKey}` : null
 
@@ -70,7 +72,7 @@ export default async function ManageLivePage({
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Fragen" value={questions.length} hint={hasQuiz ? 'Quiz mit Punkten' : 'ohne Punkte'} />
-          <Stat label="Teilnehmende" value={session._count.players} testId="stat-players" />
+          <Stat label={session.teamMode ? 'Teams' : 'Teilnehmende'} value={session._count.players} testId="stat-players" />
           <Stat label="Antworten" value={questions.reduce((sum, q) => sum + q.responses.length, 0)} />
           <Stat label="PIN" value={session.pin ? <span className="tabular-nums">{session.pin.replace(/(\d{3})(\d{3})/, '$1 $2')}</span> : '–'} hint={session.pin ? undefined : 'Runde beendet'} />
         </div>
@@ -78,10 +80,10 @@ export default async function ManageLivePage({
         {session.pin && (
           <Card className="space-y-4">
             <h2 className="font-semibold">Zum Beitreten</h2>
-            <CopyableField label="Zum Beitreten (oder PIN auf der Leinwand)" value={`${joinUrl}?pin=${session.pin}`} />
+            <CopyableField label="Zum Beitreten (oder PIN auf der Leinwand)" value={joinLink} />
             <details className="text-sm text-gray-600 dark:text-gray-400">
               <summary className="cursor-pointer">QR-Code zum Beitreten</summary>
-              <div className="mt-2"><QrCode value={`${joinUrl}?pin=${session.pin}`} label="QR-Code zum Beitreten" /></div>
+              <div className="mt-2"><QrCode value={joinLink} label="QR-Code zum Beitreten" /></div>
             </details>
           </Card>
         )}
@@ -121,7 +123,7 @@ export default async function ManageLivePage({
             <ol className="divide-y divide-gray-100 dark:divide-gray-700 text-sm">
               {standings.map(row => (
                 <li key={row.playerId} className="py-1.5 flex justify-between gap-3">
-                  <span>{row.rank}. {row.nickname}</span>
+                  <span>{row.rank}. {row.nickname}{row.members && <span className="text-gray-500 dark:text-gray-400"> · {row.members}</span>}</span>
                   <span className="tabular-nums text-gray-600 dark:text-gray-400">{row.score} Punkte</span>
                 </li>
               ))}
@@ -225,7 +227,7 @@ export default async function ManageLivePage({
           </Card>
         )}
 
-        {((session.phase !== 'LOBBY' || session._count.players > 0) || isOwner) && (
+        {((session.phase !== 'LOBBY' || session._count.players > 0) || isOwner || canCopy) && (
           <Card className="space-y-3">
             <h2 className="font-semibold">Weitere Aktionen</h2>
             <div className="flex flex-wrap gap-3">
@@ -234,6 +236,12 @@ export default async function ManageLivePage({
                   {hidden}
                   <button type="submit" className={buttonClass('secondary')}>↺ Neu starten</button>
                 </ConfirmForm>
+              )}
+              {canCopy && (
+                <form action={copyLive}>
+                  {hidden}
+                  <button type="submit" className={buttonClass('secondary')}>Duplizieren</button>
+                </form>
               )}
               {isOwner && (
                 <ConfirmForm action={deleteLive} message="Live-Runde inklusive aller Antworten unwiderruflich löschen?">
@@ -245,6 +253,11 @@ export default async function ManageLivePage({
             {(session.phase !== 'LOBBY' || session._count.players > 0) && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Neu starten führt zurück in die Lobby: neue PIN, Teilnehmende und Antworten werden gelöscht, die Fragen bleiben.
+              </p>
+            )}
+            {canCopy && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Duplizieren legt eine neue Runde mit denselben Fragen und Bildern zum Abwandeln an - die Ergebnisse dieser Runde bleiben hier.
               </p>
             )}
           </Card>
