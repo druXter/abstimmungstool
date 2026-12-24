@@ -94,6 +94,21 @@ export async function sendPasswordResetEmail(toEmail: string, link: string): Pro
   )
 }
 
+/** Link zum ersten eigenen Passwort eines Kontos, das sich bisher nur über ein anderes Tool anmeldet. */
+export async function sendFirstPasswordEmail(toEmail: string, link: string): Promise<boolean> {
+  return send(
+    toEmail,
+    'Passwort festlegen - Abstimmungstool',
+    layout(
+      'Passwort festlegen',
+      'Du möchtest dich hier auch mit einem eigenen Passwort anmelden können. Der Link ist 1 Stunde gültig und nur einmal nutzbar.',
+      'Passwort festlegen',
+      link,
+      'Falls du das nicht warst, ignoriere diese Mail - es ändert sich nichts.'
+    )
+  )
+}
+
 /** Persönlicher Stimmlink (Modus LINK) - jede Person bekommt ihren eigenen. */
 export async function sendVoterLinkEmail(toEmail: string, pollTitle: string, link: string): Promise<boolean> {
   return send(

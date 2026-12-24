@@ -480,6 +480,10 @@ Tool ist zugleich Anbieter (stellt Login-Bestätigungen aus) und Empfänger (nim
   Moderatoren. Danach vergeben nur lokale Admins Rollen.
 * **Keine Ketten:** Ein Tool bestätigt nur Konten mit lokalem Passwort, nie rein
   föderierte.
+* **Erstes Passwort:** Wer sich nur über ein anderes Tool anmeldet, lässt sich unter `/konto` einen Einmal-Link an die
+  eigene Adresse schicken (1 Stunde gültig, höchstens drei je Stunde) und kommt danach auch hinein, wenn das andere Tool
+  ausfällt. Verlangt Sitzung **und** Postfach und gilt deshalb auch für Admins. Braucht SMTP
+  (`tests/e2e/first-password.spec.ts`).
 * Der Login-Ablauf läuft über `/api/suite/login` → Anbieter → `/api/suite/authorize` →
   `/api/suite/callback` (`app/api/suite/`).
 * **Abmelden** wirkt nur in diesem Tool - es gibt bewusst kein gemeinsames Abmelden (Single Logout).

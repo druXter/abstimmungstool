@@ -5,9 +5,11 @@ import { join } from 'node:path'
 // Minimaler SMTP-Server als Test-Doppel für den Mailversand (app/lib/mail.ts). Versteht nur
 // das, was nodemailer ohne TLS und ohne Anmeldung braucht, und hängt jede empfangene Mail als
 // JSON-Zeile an eine Datei - wie bei tests/e2e/suite-server.ts laufen Server (globalSetup)
-// und Tests in verschiedenen Prozessen und reden über das Dateisystem miteinander.
+// und Tests in verschiedenen Prozessen und reden über das Dateisystem miteinander. Empfänger unter
+// @nomail.test werden abgelehnt - so lässt sich ein gescheiterter Versand prüfen.
 
 export const MAIL_PORT = 2525
+export const REJECTED_DOMAIN = 'nomail.test'
 const MAIL_DIR = '.e2e'
 const MAIL_FILE = join(MAIL_DIR, 'mails.jsonl')
 
@@ -41,7 +43,12 @@ export function startMailServer(): Promise<Server> {
         const command = line.slice(0, 4).toUpperCase()
         if (command === 'EHLO') socket.write('250-test-smtp\r\n250 8BITMIME\r\n')
         else if (command === 'RCPT') {
-          to.push(line.replace(/^RCPT TO:\s*<?([^>]*)>?.*$/i, '$1').toLowerCase())
+          const address = line.replace(/^RCPT TO:\s*<?([^>]*)>?.*$/i, '$1').toLowerCase()
+          if (address.endsWith(`@${REJECTED_DOMAIN}`)) {
+            socket.write('550 Empfänger unbekannt\r\n')
+            continue
+          }
+          to.push(address)
           socket.write('250 OK\r\n')
         } else if (command === 'DATA') {
           inData = true

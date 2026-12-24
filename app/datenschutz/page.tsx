@@ -254,7 +254,7 @@ export default function DatenschutzPage() {
             </li>
             <li>
               deine Anmelde-Sitzungen (nur ein Hash des Sitzungs-Tokens und das Ablaufdatum, 30 Tage) sowie
-              Einmal-Links für Einladung und Passwort-Reset (ebenfalls nur als Hash, befristet),
+              Einmal-Links für Einladung, Passwort-Reset und erstes Passwort (ebenfalls nur als Hash, befristet),
             </li>
             <li>die Zuordnung deiner Abstimmungen, Live-Runden und Fragebögen zu deinem Konto und Freigaben, die du erteilt hast oder erhalten hast.</li>
             <li>
@@ -283,7 +283,8 @@ export default function DatenschutzPage() {
             Minute), digital signierte Bestätigung mit <strong>deiner Konto-Kennung, E-Mail-Adresse, ggf. deinem
             Namen und deiner Rolle</strong>. Dein Passwort und deine Sitzung werden nie übermittelt. Das empfangende
             Tool legt beim ersten Mal ggf. ein Konto (ohne Passwort) für dich an und merkt sich die Verknüpfung; du kannst
-            sie unter &quot;Konto&quot; jederzeit wieder entfernen.
+            sie unter &quot;Mein Konto&quot; jederzeit wieder entfernen. Dort kannst du dir auch einen Link zuschicken lassen,
+            um ein eigenes Passwort festzulegen - dann kommst du auch ohne das andere Tool hinein.
           </p>
         </div>
 
