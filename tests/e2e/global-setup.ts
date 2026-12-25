@@ -7,7 +7,7 @@ import { startZeitplanServer } from './zeitplan-server'
 import { startAiServer } from './ai-server'
 import { startTickerServer } from './ticker-server'
 import { rmSync } from 'node:fs'
-import { BASE_URL } from '../../playwright.config'
+import { BASE_URL, KONTO_PORT } from '../../playwright.config'
 
 /**
  * Läuft nach dem Start des Servers (dessen Befehl hat die Datenbank bereits frisch angelegt).
@@ -17,7 +17,7 @@ import { BASE_URL } from '../../playwright.config'
  * zurückgegebene Funktion beendet sie am Ende.
  */
 export default async function globalSetup() {
-  const suiteServers = await startSuiteServers(new URL(BASE_URL).origin)
+  const suiteServers = await startSuiteServers([new URL(BASE_URL).origin, `http://127.0.0.1:${KONTO_PORT}`])
   rmSync('.e2e/mails.jsonl', { force: true })
   rmSync('.e2e/push.jsonl', { force: true })
   rmSync('.e2e/rsvp.jsonl', { force: true })

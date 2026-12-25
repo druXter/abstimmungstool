@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { SUITE_TOOLS, TEST_SUITE_IDPS } from './tests/e2e/suite-server'
+import { KONTO_SUITE_IDPS, SUITE_TOOLS, TEST_SUITE_IDPS } from './tests/e2e/suite-server'
 import { MAIL_PORT } from './tests/e2e/mail-server'
 import { RSVP_ORIGIN } from './tests/e2e/rsvp-server'
 import { ZEITPLAN_ORIGIN } from './tests/e2e/zeitplan-server'
@@ -19,6 +19,8 @@ export const BASE_URL = `http://127.0.0.1:${PORT}`
 // SUITE_LOGIN_REDIRECT (bevorzugter Anbieter Tool A): Ihre Login-Seite leitet direkt weiter, der
 // Rücksprung landet über BASE_URL bei der ersten Instanz (tests/e2e/login-redirect.spec.ts).
 export const REDIRECT_PORT = 3602
+// Dritte Instanz: Teilnehmende kommen aus Tool D („Konto“) statt aus Tool A (tests/e2e/konto.spec.ts).
+export const KONTO_PORT = 3608
 
 // Gilt für den Server UND für die Testprozesse (tests/e2e/helpers.ts greift direkt auf die
 // Datenbank zu). Relative SQLite-Pfade löst Prisma relativ zu prisma/schema.prisma auf.
@@ -125,5 +127,13 @@ export default defineConfig({
     stdout: 'ignore',
     stderr: 'pipe',
     env: { ...SERVER_ENV, SUITE_LOGIN_REDIRECT: SUITE_TOOLS.a.origin }
+  }, {
+    command: `npx next start -H 127.0.0.1 -p ${KONTO_PORT}`,
+    url: `http://127.0.0.1:${KONTO_PORT}/impressum`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    stdout: 'ignore',
+    stderr: 'pipe',
+    env: { ...SERVER_ENV, BASE_URL: `http://127.0.0.1:${KONTO_PORT}`, SUITE_IDPS: KONTO_SUITE_IDPS }
   }]
 })

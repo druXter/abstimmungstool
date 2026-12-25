@@ -3,9 +3,9 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { fetchDiscovery, safeEqual, sanitizeNextPath, type LoginClaims, verifyLoginAssertion, verifyParticipantAssertion } from 'suite-kit'
 import { prisma } from '../../../lib/prisma'
 import { cookieOptions, getCurrentUser, issueSession, SESSION_COOKIE, SESSION_DURATION_MS } from '../../../lib/auth'
-import { getIdps, mapRole, selfOrigin } from '../../../lib/suite'
+import { mapRole, selfOrigin, staffIdps, type getIdps } from '../../../lib/suite'
 import { parseFlow, redirectResponse, SUITE_STATE_COOKIE, withNotice, type SuiteFlow } from '../../../lib/suite-flow'
-import { issueParticipantSession, participantIdps } from '../../../lib/participant'
+import { getCurrentParticipant, issueParticipantSession, participantIdps } from '../../../lib/participant'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +15,8 @@ export const dynamic = 'force-dynamic'
  * dem zurückgegebenen `state` (bindet den Vorgang an genau diesen Browser), Anbieter
  * konfiguriert, Signatur gültig, `aud` = dieses Tool, `nonce` = `state`, nicht abgelaufen.
  * Das state-Cookie wird in JEDEM Fall gelöscht - eine Bestätigung ist nur einmal nutzbar.
+ * Kommt derselbe Rücksprung zweimal an (doppelt geladen, Zurück-Taste), ist das Cookie schon weg: Wer angemeldet ist,
+ * landet dann ohne Meldung in der Anwendung; eine Anmeldung entsteht dabei nicht.
  * Fehler sehen Nutzende nur als allgemeine Meldung, der genaue Grund steht im Server-Log.
  */
 export async function GET(request: NextRequest) {
@@ -36,12 +38,17 @@ export async function GET(request: NextRequest) {
 
   const assertion = request.nextUrl.searchParams.get('assertion')
   const stateParam = request.nextUrl.searchParams.get('state')
-  if (!origin || !flow || !assertion || !stateParam || !safeEqual(stateParam, flow.state)) {
-    return fail('sso', 'state fehlt oder stimmt nicht überein')
+  if (!origin) return fail('sso', 'BASE_URL fehlt')
+  if (!flow) {
+    if (await getCurrentUser()) return finish(redirectResponse('/meine-abstimmungen', requestOrigin))
+    if (await getCurrentParticipant()) return finish(redirectResponse('/', requestOrigin))
+    return fail('sso', 'Cookie mit state fehlt (abgelaufen, schon verbraucht oder blockiert)')
   }
+  if (!assertion || !stateParam) return fail('sso', 'Rücksprung ohne Bestätigung oder state')
+  if (!safeEqual(stateParam, flow.state)) return fail('sso', 'state stimmt nicht überein')
   if (flow.mode === 'participant') return finish(await participantLogin(flow, assertion, origin, requestOrigin))
 
-  const idp = getIdps().find(i => i.issuer === flow.issuer)
+  const idp = staffIdps().find(i => i.issuer === flow.issuer)
   if (!idp) return fail('sso', 'Anbieter nicht (mehr) konfiguriert')
 
   let discovery = await fetchDiscovery(idp.issuer)

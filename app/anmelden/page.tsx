@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { sanitizeNextPath } from 'suite-kit'
 import { getCurrentUser } from '../lib/auth'
-import { getIdps, idpLabel, loginRedirectIdp, shouldAutoRedirect } from '../lib/suite'
+import { idpLabel, loginRedirectIdp, shouldAutoRedirect, staffIdps } from '../lib/suite'
 import { loginUser } from '../auth-actions'
 import HardRedirect from './weiter/hard-redirect'
 
@@ -51,7 +51,7 @@ export default async function AnmeldenPage({
     )
   }
 
-  const idps = getIdps()
+  const idps = staffIdps()
 
   return (
     <main className="bg-gray-50 dark:bg-gray-900 flex items-center justify-center px-4 py-12">

@@ -41,6 +41,11 @@ export function getIdps(): IdpConfig[] {
   return (idps ??= selfOrigin() ? parseIdpConfig(process.env.SUITE_IDPS) : [])
 }
 
+/** Anbieter für Verwaltungskonten - ohne die, die nur Teilnehmende liefern (`staff: false`, z. B. das Tool Konto). */
+export function staffIdps(): IdpConfig[] {
+  return getIdps().filter(idp => idp.staff)
+}
+
 let trustedApps: string[] | undefined
 export function getTrustedApps(): string[] {
   return (trustedApps ??= parseTrustedApps(process.env.SUITE_TRUSTED_APPS))
@@ -80,16 +85,16 @@ let warnedLoginRedirect = false
  * Bevorzugter Anbieter (SUITE_LOGIN_REDIRECT, ein Origin aus SUITE_IDPS): Die Login-Seite schickt
  * Besucher*innen ohne Sitzung direkt dorthin, statt erst das Formular zu zeigen. Weniger Klicks,
  * kein zentraler Login - der lokale Login bleibt über `/anmelden?local=1` erreichbar. Ein Origin, der
- * nicht in SUITE_IDPS steht, wird mit einer Warnung ignoriert.
+ * nicht in SUITE_IDPS steht oder nur Teilnehmende liefert, wird mit einer Warnung ignoriert.
  */
 export function loginRedirectIdp(): IdpConfig | null {
   const wanted = process.env.SUITE_LOGIN_REDIRECT?.trim()
   if (!wanted) return null
   const issuer = normalizeOrigin(wanted)
-  const idp = getIdps().find(i => i.issuer === issuer) ?? null
+  const idp = staffIdps().find(i => i.issuer === issuer) ?? null
   if (!idp && !warnedLoginRedirect) {
     warnedLoginRedirect = true
-    console.warn(`[suite] SUITE_LOGIN_REDIRECT: "${wanted}" steht nicht in SUITE_IDPS und wird ignoriert`)
+    console.warn(`[suite] SUITE_LOGIN_REDIRECT: "${wanted}" steht nicht in SUITE_IDPS (oder nur für Teilnehmende) und wird ignoriert`)
   }
   return idp
 }

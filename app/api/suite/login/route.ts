@@ -2,7 +2,8 @@
 import type { NextRequest } from 'next/server'
 import { buildAuthorizeRequestUrl, fetchDiscovery, normalizeOrigin, randomState, sanitizeNextPath } from 'suite-kit'
 import { cookieOptions, getCurrentUser } from '../../../lib/auth'
-import { getIdps, selfOrigin } from '../../../lib/suite'
+import { selfOrigin, staffIdps } from '../../../lib/suite'
+import { participantIdps } from '../../../lib/participant'
 import { redirectResponse, SUITE_STATE_COOKIE, SUITE_STATE_MAX_AGE_SECONDS, withNotice, type SuiteFlow } from '../../../lib/suite-flow'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic'
  *
  * `mode=participant` meldet mit einem TEILNEHMENDENKONTO an (nur Anbieter mit `participants: true`,
  * Button auf Abstimmungen im Modus ACCOUNT) - fordert beim Anbieter `kind=participant` an, Fehler
- * landen als Hinweis auf der Abstimmungsseite (`next`).
+ * landen als Hinweis auf der Abstimmungsseite (`next`). Anbieter mit `staff: false` gibt es nur hier.
  */
 export async function GET(request: NextRequest) {
   const origin = selfOrigin()
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
   const errorUrl = (code: string) => (mode === 'participant' ? withNotice(next, code === 'sso' ? 'anmeldung-fehlgeschlagen' : 'anbieter-nicht-erreichbar') : `${errorPage}?error=${code}`)
 
   const issuer = normalizeOrigin(params.get('idp') ?? '')
-  const idp = getIdps().find(i => i.issuer === issuer && (mode !== 'participant' || i.participants))
+  const idp = (mode === 'participant' ? participantIdps() : staffIdps()).find(i => i.issuer === issuer)
   if (!origin || !idp) return redirectResponse(errorUrl('sso'), request.nextUrl.origin)
 
   if (mode === 'link' && !(await getCurrentUser())) {

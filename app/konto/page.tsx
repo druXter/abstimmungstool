@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma'
 import { requireUser } from '../lib/auth'
 import { isMailConfigured } from '../lib/mail'
 import { MIN_PASSWORD_LENGTH } from '../lib/password'
-import { getIdps, idpLabel } from '../lib/suite'
+import { idpLabel, staffIdps } from '../lib/suite'
 import { changePassword, requestFirstPassword, unlinkIdentity } from '../auth-actions'
 import { Main, PageHeader, SubmitButton, Notice, ConfirmForm } from '../ui/kit'
 import { vapidPublicKey } from '../lib/push'
@@ -43,7 +43,7 @@ export default async function KontoPage({
     where: { userId: user.id },
     orderBy: { createdAt: 'asc' }
   })
-  const linkable = getIdps().filter(idp => !identities.some(i => i.issuer === idp.issuer))
+  const linkable = staffIdps().filter(idp => !identities.some(i => i.issuer === idp.issuer))
   const pushKey = vapidPublicKey()
 
   return (

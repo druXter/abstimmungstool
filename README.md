@@ -37,7 +37,7 @@ anlegt und verwaltet (siehe "Konten" unten).
     abstimmen; optional nur bestimmte Adressen/Domains - siehe "Abstimmen mit bestätigter
     E-Mail-Adresse" unten. Nur wählbar, wenn `SMTP_HOST` gesetzt ist.
   * **Nur mit Konto (`ACCOUNT`):** Eine Stimme pro Person, geräteübergreifend - mit einem
-    Teilnehmendenkonto aus rsvp-app (sofern eingerichtet) oder einem Konto dieses Tools, siehe
+    Teilnehmendenkonto aus Konto oder rsvp-app (sofern eingerichtet) oder einem Konto dieses Tools, siehe
     "Abstimmen mit Konto" unten.
   * **Nur über rsvp-app (`RSVP`):** Statt des Cookies wird eine über `rsvp-app`
     verifizierte E-Mail als Identität genutzt - siehe "Verifizierte Abstimmungen"
@@ -252,24 +252,28 @@ Abgewiesene Stimmen (Höchstzahl, Drosselung) melden sich per Hinweis auf der Se
 
 ### Teilnehmendenkonten aus dem Verbund
 
-Gäste mit einem Teilnehmendenkonto in rsvp-app ("Mein Konto") können im Modus `ACCOUNT` abstimmen,
+Gäste mit einem Teilnehmendenkonto im Tool Konto oder in rsvp-app ("Mein Konto") können im Modus `ACCOUNT` abstimmen,
 ohne dass hier ein Konto entsteht (suite-kit v0.2.0, Teilnehmenden-Bestätigung; `app/lib/participant.ts`).
 
-* **Einschalten** an zwei Stellen in der Env: in rsvp-app dieses Tool in `SUITE_PARTICIPANT_APPS`, hier beim
-  rsvp-app-Eintrag in `SUITE_IDPS` `"participants": true`. Dann zeigt eine Abstimmung im Modus `ACCOUNT` ohne
+* **Einschalten** an zwei Stellen in der Env: beim Anbieter (Konto oder rsvp-app) dieses Tool in
+  `SUITE_PARTICIPANT_APPS`, hier bei seinem Eintrag in `SUITE_IDPS` `"participants": true`. Konto bekommt außerdem
+  `"staff": false` - es gilt dann nur zum Abstimmen, nie als Anmeldung oder Verknüpfung für Verwaltungskonten. Dann zeigt eine Abstimmung im Modus `ACCOUNT` ohne
   Anmeldung zusätzlich "Mit deinem Konto bei … abstimmen".
-* **Ablauf:** `/api/suite/login?mode=participant` → rsvp-app (`kind=participant`): Gast-Login, beim ersten Mal
+* **Nur einen Anbieter zugleich:** Wer bei zweien ein Konto hat, hätte zwei Kennungen und damit zwei Stimmen. Der
+  Wechsel von rsvp-app zu Konto geht deshalb in einem Schritt: `participants` umtragen und in `Participant` die Spalte
+  `issuer` umschreiben (die Kennung bleibt gleich, die Stimmen hängen an `Participant.id`).
+* **Ablauf:** `/api/suite/login?mode=participant` → Anbieter (`kind=participant`): Gast-Login, beim ersten Mal
   eine Zustimmungsseite, die sagt, was übertragen wird → zurück zur Abstimmung. Übertragen werden nur der
-  **Name** und eine **paarweise Kennung** (nur dieses Tool bekommt sie, keine E-Mail). rsvp-app bestätigt nur
+  **Name** und eine **paarweise Kennung** (nur dieses Tool bekommt sie, keine E-Mail). Er bestätigt nur
   bestätigte Konten.
 * **Strikt getrennt von Verwaltungskonten:** eigene Tabellen `Participant`/`ParticipantSession`, eigenes Cookie
   `__Host-participant`. Eine solche Anmeldung kann keine Verwaltungsseite öffnen und legt nie ein `User` an. Eine
   Login-Bestätigung (z.B. von einem Anbieter mit älterer suite-kit-Version, der `kind` nicht kennt) wird für
   diesen Ablauf als falscher Typ abgelehnt.
-* `voterKey = participant:<Participant.id>`, Art weiterhin `ACCOUNT`; als Name steht der von rsvp-app gelieferte
+* `voterKey = participant:<Participant.id>`, Art weiterhin `ACCOUNT`; als Name steht der vom Anbieter gelieferte
   Name. Ist man zugleich mit einem Verwaltungskonto angemeldet, zählt dieses.
-* **Sitzung 24 Stunden:** Danach geht die Anmeldung wieder über rsvp-app - ein dort gelöschtes Konto oder eine
-  entzogene Freigabe ("Konto-Einstellungen" in rsvp-app) kommt so spätestens nach einem Tag nicht mehr durch.
+* **Sitzung 24 Stunden:** Danach geht die Anmeldung wieder über den Anbieter - ein dort gelöschtes Konto oder eine
+  entzogene Freigabe (in den Konto-Einstellungen dort) kommt so spätestens nach einem Tag nicht mehr durch.
   Wird `participants` abgeschaltet, gelten bestehende Sitzungen sofort nicht mehr; Stimmen bleiben gezählt.
 * **Nicht erreichbar:** Von Teilnehmenden kennt dieses Tool keine Adresse - die Benachrichtigung nach einer
   Terminabstimmung erreicht sie nicht (rsvp-app benachrichtigt seine Gäste selbst, wenn eines seiner Events den
@@ -371,7 +375,7 @@ sodass man dasselbe Konto in mehreren nutzen kann - siehe "Konten-Verbund" unten
 **Begriffe (suite-weit gleich):** Ein **Verwaltungskonto** ist ein Konto mit der Rolle Admin, Creator
 oder Moderator (Code: `User`) - die Konten in diesem Tool sind alle Verwaltungskonten, auch wenn ein
 Moderator-Konto nur zum Abstimmen genutzt wird. Ein **Teilnehmendenkonto** ist ein Konto ohne
-Verwaltungsrechte für Gäste und Abstimmende (heute nur in rsvp-app, dort `GuestUser`). **Admin** ist
+Verwaltungsrechte für Gäste und Abstimmende (im Tool Konto oder in rsvp-app, dort `GuestUser`). **Admin** ist
 nur der Name einer Rolle, nie eine Kontoart ("Konto mit Admin-Rolle"). Die Kontenliste heißt in der
 Oberfläche "Konten" (Pfad weiterhin `/nutzer`).
 

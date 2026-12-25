@@ -7,17 +7,19 @@ import { buildAuthorizeResponseUrl, buildDiscoveryDocument, issueLoginAssertion,
 // Test-Doppel für andere Tools der Suite, damit die Föderation ohne echtes rsvp-app oder Seating
 // geprüft werden kann. Tool A und B sind ANBIETER für dieses Tool (Discovery, Authorize mit einer
 // von den Tests eingestellten Identität) - A mit autoProvision, B ohne. Tool C ist konfiguriert,
-// aber nie gestartet: ein Anbieter, der gerade nicht erreichbar ist.
+// aber nie gestartet: ein Anbieter, der gerade nicht erreichbar ist. Tool D spielt das Tool „Konto“ (nur
+// Teilnehmende, `staff: false`) und ist nur bei der dritten Instanz eingetragen (KONTO_SUITE_IDPS).
 //
 // Absichtlich auf `localhost` statt 127.0.0.1 (dieses Tool): unterschiedliche Hostnamen, sonst
 // teilten sich die Tools Cookies. Andere Ports als die Test-Doppel von Seating, damit beide
 // Testläufe gleichzeitig laufen können.
 
-export type ToolName = 'a' | 'b'
+export type ToolName = 'a' | 'b' | 'd'
 export const SUITE_TOOLS: Record<ToolName | 'c', { port: number; origin: string; label: string }> = {
   a: { port: 2628, origin: 'http://localhost:2628', label: 'Tool A' },
   b: { port: 2629, origin: 'http://localhost:2629', label: 'Tool B' },
-  c: { port: 2630, origin: 'http://localhost:2630', label: 'Tool C' }
+  c: { port: 2630, origin: 'http://localhost:2630', label: 'Tool C' },
+  d: { port: 2639, origin: 'http://localhost:2639', label: 'Tool D' }
 }
 // Eigenes Verzeichnis statt data/ - das gehört im Betrieb dem Container.
 export const SUITE_DIR = '.e2e/suite'
@@ -30,6 +32,13 @@ export const TEST_SUITE_IDPS = JSON.stringify([
   { issuer: SUITE_TOOLS.a.origin, label: SUITE_TOOLS.a.label, autoProvision: true, participants: true },
   { issuer: SUITE_TOOLS.b.origin, label: SUITE_TOOLS.b.label, autoProvision: false },
   { issuer: SUITE_TOOLS.c.origin, label: SUITE_TOOLS.c.label, autoProvision: false }
+])
+
+/** Dritte Instanz: Teilnehmende kommen aus D statt aus A (Umzug zu Konto), C ist auch dafür nicht erreichbar. */
+export const KONTO_SUITE_IDPS = JSON.stringify([
+  { issuer: SUITE_TOOLS.a.origin, label: SUITE_TOOLS.a.label, autoProvision: true },
+  { issuer: SUITE_TOOLS.d.origin, label: SUITE_TOOLS.d.label, participants: true, staff: false },
+  { issuer: SUITE_TOOLS.c.origin, label: SUITE_TOOLS.c.label, participants: true, staff: false }
 ])
 
 /**
@@ -78,7 +87,7 @@ function currentKeys(tool: ToolName): { signer: Signer; published: Signer[] } {
   return { signer: testSigner(keys.sign), published: keys.publish.map(testSigner) }
 }
 
-function handler(tool: ToolName, appOrigin: string) {
+function handler(tool: ToolName, appOrigins: string[]) {
   const { origin, label } = SUITE_TOOLS[tool]
   const html = (text: string) => `<!doctype html><meta charset="utf-8"><title>${label}</title><p>${text}</p>`
 
@@ -92,7 +101,7 @@ function handler(tool: ToolName, appOrigin: string) {
 
     if (url.pathname === '/api/suite/authorize') {
       // Wie ein echter Anbieter: nur an freigegebene Tools (hier: das Abstimmungstool) ausstellen.
-      const parsed = parseAuthorizeRequest(url, [appOrigin], [appOrigin])
+      const parsed = parseAuthorizeRequest(url, appOrigins, appOrigins)
       if (!parsed.ok) return response.writeHead(400, { 'Content-Type': 'text/html' }).end(html(`Abgelehnt: ${parsed.reason}`))
       const file = join(SUITE_DIR, `identity-${tool}.json`)
       if (!existsSync(file)) return response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('Bei diesem Tool ist niemand angemeldet.'))
@@ -129,12 +138,12 @@ function handler(tool: ToolName, appOrigin: string) {
  * `localhost` löst je nach System zu ::1 oder 127.0.0.1 auf (Browser und Node können sich dabei
  * unterscheiden) - deshalb auf beiden Loopback-Adressen lauschen, aber nie nach außen.
  */
-export async function startSuiteServers(appOrigin: string): Promise<Server[]> {
+export async function startSuiteServers(appOrigins: string[]): Promise<Server[]> {
   rmSync(SUITE_DIR, { recursive: true, force: true })
   mkdirSync(SUITE_DIR, { recursive: true })
-  const tools: ToolName[] = ['a', 'b']
+  const tools: ToolName[] = ['a', 'b', 'd']
   const listeners = tools.flatMap(tool => ['127.0.0.1', '::1'].map(host => new Promise<Server>((resolve, reject) => {
-    const server = createServer(handler(tool, appOrigin))
+    const server = createServer(handler(tool, appOrigins))
     server.once('error', reject)
     server.listen(SUITE_TOOLS[tool].port, host, () => resolve(server))
   })))

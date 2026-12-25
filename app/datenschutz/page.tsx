@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -51,7 +51,7 @@ export default function DatenschutzPage() {
             Mittwoch?&quot;), Live-Runden im Raum (Quiz oder Umfrage Frage für Frage) und Fragebögen (z.B. Feedback nach
             einem Event), die auch in andere Apps eingebettet sein können. <strong>Zum Abstimmen, Mitspielen und
             Ausfüllen brauchst du in der Regel kein Konto.</strong> Ausnahme sind Abstimmungen &quot;nur mit
-            Konto&quot; - dort genügt auch dein Teilnehmendenkonto aus rsvp-app (Punkt 4). Ein Konto hier
+            Konto&quot; - dort genügt auch dein Teilnehmendenkonto aus einem verbundenen Tool (Punkt 4). Ein Konto hier
             (Verwaltungskonto) brauchen nur Personen, die Abstimmungen, Live-Runden oder Fragebögen anlegen oder verwalten. Wir
             verarbeiten nur, was dafür nötig ist (Art. 6 Abs. 1 lit. b und f
             DSGVO - Durchführung der Abstimmung bzw. Betrieb und Sicherheit der Anwendung), und nur dann, wenn die
@@ -148,11 +148,12 @@ export default function DatenschutzPage() {
             gelöscht, bleibt die Stimme gezählt, der Name wird aber entfernt.
           </p>
           <p className="mt-2">
-            <strong>Mit deinem Teilnehmendenkonto aus rsvp-app (optional):</strong> Ist es eingerichtet, kannst du bei
-            einer solchen Abstimmung auch mit deinem Konto aus <em>rsvp-app</em> (&quot;Mein Konto&quot;) abstimmen. Nach
-            deiner Zustimmung dort übermittelt rsvp-app uns eine etwa eine Minute gültige, digital signierte Bestätigung
+            <strong>Mit deinem Teilnehmendenkonto (optional):</strong> Ist es eingerichtet, kannst du bei
+            einer solchen Abstimmung auch mit deinem Konto aus dem Tool <em>Konto</em> oder aus <em>rsvp-app</em>{' '}
+            (&quot;Mein Konto&quot;) abstimmen; welches es ist, steht auf dem Knopf. Nach
+            deiner Zustimmung dort übermittelt das andere Tool uns eine etwa eine Minute gültige, digital signierte Bestätigung
             mit <strong>deinem Namen und einer Kennung, die nur für dieses Tool gilt</strong> - keine E-Mail-Adresse und
-            keine anderen Angaben aus rsvp-app. Wir speichern Name, Kennung und den Zeitpunkt deiner letzten Anmeldung;
+            keine anderen Angaben. Wir speichern Name, Kennung und den Zeitpunkt deiner letzten Anmeldung;
             deine Stimme speichern wir mit deinem Namen. Dein Browser bekommt dafür eine Anmeldung als Cookie{' '}
             <code>__Host-participant</code> (24 Stunden, siehe Punkt 9). Ein Konto mit Verwaltungsrechten entsteht
             dabei nicht. Rechtsgrundlage ist die Durchführung der Abstimmung (Art. 6 Abs. 1 lit. b DSGVO).
@@ -272,7 +273,7 @@ export default function DatenschutzPage() {
         <div>
           <h2 className="font-semibold text-lg">6. Anmeldung mit dem Konto eines anderen Tools (optional)</h2>
           <p className="mt-2">
-            Dieser Punkt betrifft Verwaltungskonten; zum Abstimmen mit einem Teilnehmendenkonto aus rsvp-app siehe
+            Dieser Punkt betrifft Verwaltungskonten; zum Abstimmen mit einem Teilnehmendenkonto siehe
             Punkt 4. Ist dies vom Betreiber eingerichtet, kannst du dich hier mit einem Konto eines verbundenen Tools anmelden
             (z.B. rsvp-app), und umgekehrt kann man sich dort mit einem Konto von hier anmelden. Das geschieht{' '}
             <strong>nur, wenn du es aktiv anstößt</strong>, und nur zwischen Tools, die der Betreiber ausdrücklich
@@ -337,7 +338,7 @@ export default function DatenschutzPage() {
             <li><code>live_…</code> - nur bei Live-Runden: deine zufällige Kennung in dieser Runde (12 Stunden)</li>
             <li><code>assembly_…</code> - nur bei Sitzungen (Versammlungen): deine zufällige Kennung als Mitglied dieser Sitzung (24 Stunden)</li>
             <li><code>__Host-session</code> - Anmeldung an deinem Konto (30 Tage)</li>
-            <li><code>__Host-participant</code> - nur bei Abstimmung mit deinem Teilnehmendenkonto aus rsvp-app: deine Anmeldung zum Abstimmen (24 Stunden)</li>
+            <li><code>__Host-participant</code> - nur bei Abstimmung mit deinem Teilnehmendenkonto: deine Anmeldung zum Abstimmen (24 Stunden)</li>
             <li><code>__Host-suite-state</code> - nur während der Anmeldung über ein anderes Tool (10 Minuten)</li>
             <li><code>invite_link</code> - nur kurz (2 Minuten), wenn ein Konto einen Einladungslink zum Weitergeben angezeigt bekommt</li>
           </ul>
@@ -377,8 +378,8 @@ export default function DatenschutzPage() {
           </p>
           <p className="mt-2">
             <strong>Verbundene Tools:</strong> Die in Punkt 4 und 6 beschriebene Übermittlung (in beide Richtungen, auch
-            der Empfang deines Namens und einer Kennung von rsvp-app beim Abstimmen mit Teilnehmendenkonto oder beim Beitritt
-            zu einer Sitzung) erfolgt nur
+            der Empfang deines Namens und einer Kennung beim Abstimmen mit Teilnehmendenkonto - von Konto oder rsvp-app -
+            oder beim Beitritt zu einer Sitzung - von rsvp-app) erfolgt nur
             zwischen Tools, die der Betreiber selbst betreibt und freigegeben hat.
           </p>
           <p className="mt-2">
@@ -420,7 +421,7 @@ export default function DatenschutzPage() {
             Anlage). Die Ersteller:in kann sie jederzeit früher selbst löschen.
           </p>
           <p className="mt-2">
-            Mit einem Teilnehmendenkonto aus rsvp-app gespeicherte Angaben (Name, Kennung) löschen wir automatisch, wenn
+            Mit einem Teilnehmendenkonto gespeicherte Angaben (Name, Kennung) löschen wir automatisch, wenn
             du dich <strong>2 Jahre</strong> lang nicht mehr darüber angemeldet hast; deine Stimmen bleiben dann ohne
             Namen gezählt. Live-Runden samt Spitznamen, Antworten, Punkten und Bildern werden ebenfalls spätestens <strong>18 Monate nach
             ihrem Ende</strong> (ohne Ende: nach der letzten Änderung) gelöscht. Wer die Runde verwaltet, kann sie
@@ -441,7 +442,7 @@ export default function DatenschutzPage() {
             Besitzer bleiben.
           </p>
           <p className="mt-2">
-            Sitzungen laufen nach 30 Tagen ab, Anmeldungen mit einem Teilnehmendenkonto aus rsvp-app nach 24 Stunden,
+            Sitzungen laufen nach 30 Tagen ab, Anmeldungen mit einem Teilnehmendenkonto nach 24 Stunden,
             Einladungs- und Reset-Links nach 7 Tagen bzw. 1 Stunde; sie werden dann entfernt. Drossel-Zähler siehe Punkt 7.
           </p>
         </div>
