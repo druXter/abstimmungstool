@@ -257,7 +257,9 @@ ohne dass hier ein Konto entsteht (suite-kit v0.2.0, Teilnehmenden-Bestätigung;
 
 * **Einschalten** an zwei Stellen in der Env: beim Anbieter (Konto oder rsvp-app) dieses Tool in
   `SUITE_PARTICIPANT_APPS`, hier bei seinem Eintrag in `SUITE_IDPS` `"participants": true`. Konto bekommt außerdem
-  `"staff": false` - es gilt dann nur zum Abstimmen, nie als Anmeldung oder Verknüpfung für Verwaltungskonten. Dann zeigt eine Abstimmung im Modus `ACCOUNT` ohne
+  `"staff": false` - es gilt dann nur zum Abstimmen, nie als Anmeldung oder Verknüpfung für Verwaltungskonten.
+  Sollen auch Verwaltungskonten über Konto gehen, stattdessen `"autoProvision": false, "mapAdminRole": false` (nur wer hier
+  schon ein Konto hat und es verknüpft hat, kommt hinein). Dann zeigt eine Abstimmung im Modus `ACCOUNT` ohne
   Anmeldung zusätzlich "Mit deinem Konto bei … abstimmen".
 * **Nur einen Anbieter zugleich:** Wer bei zweien ein Konto hat, hätte zwei Kennungen und damit zwei Stimmen. Der
   Wechsel von rsvp-app zu Konto geht deshalb in einem Schritt: `participants` umtragen und in `Participant` die Spalte
