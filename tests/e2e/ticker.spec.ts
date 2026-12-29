@@ -63,8 +63,8 @@ test('Live-Ticker verknüpfen: nur Links des eingerichteten Tickers, eigener Lin
   await page.getByLabel('Ticker, die Meldungen bekommen').fill('')
   await page.getByLabel('Spalte „Ticker“ auf der Tafel').fill('')
   await page.getByRole('button', { name: 'Live-Ticker speichern' }).click()
-  await expect(page.getByText('Live-Ticker gespeichert.')).toBeVisible()
-  expect(await prisma.assembly.findUniqueOrThrow({ where: { id: assembly.id } })).toMatchObject({ tickerLinks: null, tickerViewUrl: null })
+  // Die Meldung steht noch vom vorigen Speichern da - deshalb auf den gespeicherten Stand warten.
+  await expect.poll(() => prisma.assembly.findUniqueOrThrow({ where: { id: assembly.id }, select: { tickerLinks: true, tickerViewUrl: true } })).toEqual({ tickerLinks: null, tickerViewUrl: null })
 })
 
 test('Meldungen an den Ticker: Abstimmung, Ergebnis nur als Summen, Wechsel der Beschlussfähigkeit, Löschen nimmt zurück', async ({ browser }) => {
