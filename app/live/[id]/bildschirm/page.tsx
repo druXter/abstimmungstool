@@ -21,7 +21,7 @@ export default async function ScreenPage({ params, searchParams }: { params: Pro
   // Wie beim Öffnen der Leinwand: Eine vom Cleanup freigegebene PIN wird neu vergeben.
   await ensurePin(session)
   await settleQuestion(id)
-  const view = await loadView(id, null)
+  const view = await loadView(id, null, true)
   if (!view) notFound()
 
   return <Presenter sessionId={id} initial={view} joinUrl={`${baseUrl()}/live`} screenKey={session.screenKey!} />

@@ -14,7 +14,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
 
 /**
  * Long-Polling für Leinwand (`?as=host`, nur mit Berechtigung), Bildschirm (`?as=screen&k=<screenKey>`, dieselbe
- * Ansicht wie die Leinwand) und Teilnehmende (Cookie der Runde). `?sig=` ist der Fingerabdruck der zuletzt gesehenen Ansicht: Solange er gleich bleibt,
+ * Ansicht wie die Leinwand, nur ohne Warteliste) und Teilnehmende (Cookie der Runde). `?sig=` ist der Fingerabdruck der zuletzt gesehenen Ansicht: Solange er gleich bleibt,
  * wartet die Anfrage auf ein Signal (app/lib/live.ts notifyLive), das Ende des Zeitlimits oder
  * HOLD_MS und antwortet dann. Bewusst kein WebSocket/SSE: normale, kurze HTTP-Antworten laufen
  * ohne Sonderkonfiguration durch Cloudflare und Nginx (kein Puffern, keine Upgrade-Header).
@@ -54,7 +54,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       listener.cancel()
       return Response.json({ error: 'not-found' }, { status: 404, headers: NO_STORE })
     }
-    const view = await loadView(id, playerId)
+    const view = await loadView(id, playerId, as === 'screen')
     if (!view || view.sig !== since || Date.now() >= deadline) {
       listener.cancel()
       if (!view) return Response.json({ error: playerId ? 'gone' : 'not-found' }, { status: playerId ? 410 : 404, headers: NO_STORE })

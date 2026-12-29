@@ -47,6 +47,7 @@ export default async function EditLivePage({ params, searchParams }: { params: P
           <RoundEditor
             teamMode={session.teamMode}
             golf={session.golf}
+            suggestOpen={session.suggestOpen}
             ai={user && canCreatePolls(user) ? aiConfigured() : null}
             initial={session.questions.map(q => ({
               text: q.text,

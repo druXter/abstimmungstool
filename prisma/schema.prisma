@@ -438,45 +438,66 @@ enum LivePhase {
 }
 
 model LiveSession {
-  id                String         @id @default(cuid())
+  id                String           @id @default(cuid())
   title             String
   ownerId           String
-  owner             User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner             User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   // 6-stellige Beitritts-PIN, nur solange die Runde läuft (null nach dem Ende und nach langer
   // Untätigkeit, siehe Cleanup-Cron) - so bleibt der Zahlenraum frei und alte PINs führen nirgends hin.
-  pin               String?        @unique
-  phase             LivePhase      @default(LOBBY)
+  pin               String?          @unique
+  phase             LivePhase        @default(LOBBY)
   // Index (LiveQuestion.position) der aktuellen Frage, -1 in der Lobby.
-  currentIndex      Int            @default(-1)
+  currentIndex      Int              @default(-1)
   questionStartedAt DateTime?
   // Ende des Zeitlimits der aktuellen Frage, null = ohne Zeitlimit (die Verwaltung löst auf).
   questionEndsAt    DateTime?
   // Kein Beitritt mehr möglich (von der Verwaltung in der Lobby oder während des Spiels gesetzt).
-  joinLocked        Boolean        @default(false)
+  joinLocked        Boolean          @default(false)
   // Bild aufdecken (LiveQuestion.imageReveal): von Hand zusätzlich aufgedeckte Stücke der aktuellen Frage.
-  revealSteps       Int            @default(0)
+  revealSteps       Int              @default(0)
   // Bildschirm /live/<id>/bildschirm?k=<screenKey> für TV oder Beamer: die Leinwand ohne Anmeldung und ohne Steuerung
   // (gesteuert wird von "Leinwand öffnen" aus, etwa auf dem Handy), null = kein Bildschirm-Link. Zufällig, neu
   // erzeugbar - wie Assembly.boardKey.
-  screenKey         String?        @unique
+  screenKey         String?          @unique
   // Team-Modus: ein Handy pro Team, der Spitzname ist der Teamname (LivePlayer = Team). Ändert nur Beschriftungen und
   // erlaubt LivePlayer.members - gewertet wird wie sonst.
-  teamMode          Boolean        @default(false)
+  teamMode          Boolean          @default(false)
   // Wertung Minigolf: Nur Fragen der Art GUESS zählen, die wenigsten Punkte gewinnen (app/lib/live.ts golfRound). Andere
   // Fragen sind dann Umfragen; schließt teamMode aus (ein Handy pro Team ergäbe keine einzelnen Ja/Nein-Stimmen).
-  golf              Boolean        @default(false)
+  golf              Boolean          @default(false)
+  // Nur Minigolf: Teilnehmende dürfen Fragen in die Warteliste stellen (LiveSuggestion). Auf der Leinwand jederzeit
+  // umschaltbar; schon eingereichte Vorschläge bleiben beim Schließen stehen.
+  suggestOpen       Boolean          @default(false)
   // Steigt bei jedem Zustandswechsel - daran erkennen die Ansichten beim Long-Polling eine Änderung.
-  version           Int            @default(0)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  version           Int              @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
   startedAt         DateTime?
   finishedAt        DateTime?
   questions         LiveQuestion[]
   players           LivePlayer[]
   images            LiveImage[]
   access            LiveAccess[]
+  suggestions       LiveSuggestion[]
 
   @@index([ownerId])
+}
+
+// Warteliste einer Minigolf-Runde: Fragen, die Teilnehmende auf dem Handy vorschlagen. Die Verwaltung übernimmt sie auf
+// der Leinwand als GUESS-Frage oder lehnt sie ab - beides löscht die Zeile. playerId braucht es nur, solange der
+// Vorschlag wartet (eigene Vorschläge zeigen und zurückziehen, höchstens 3 pro Person); keine Ansicht nennt den Namen,
+// und an der übernommenen Frage steht er nicht. Am Ende der Runde werden übrige Vorschläge gelöscht (controlLive).
+model LiveSuggestion {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    LivePlayer  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId])
+  @@index([playerId])
 }
 
 // Gemeinsames Moderieren einer Live-Runde (wie PollAccess): Das Konto darf präsentieren,
@@ -573,16 +594,17 @@ model LiveAnswer {
 // zufälligen Token, hier liegt nur dessen SHA-256-Hash. nicknameKey (klein geschrieben) macht den
 // Spitznamen pro Runde eindeutig.
 model LivePlayer {
-  id          String         @id @default(cuid())
+  id          String           @id @default(cuid())
   sessionId   String
-  session     LiveSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session     LiveSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   nickname    String
   nicknameKey String
   // Nur Team-Modus, freiwillig: wer mitspielt ("Anna, Ben") - vom Team in der Lobby eingetragen.
   members     String?
-  tokenHash   String         @unique
-  createdAt   DateTime       @default(now())
+  tokenHash   String           @unique
+  createdAt   DateTime         @default(now())
   responses   LiveResponse[]
+  suggestions LiveSuggestion[]
 
   @@unique([sessionId, nicknameKey])
 }

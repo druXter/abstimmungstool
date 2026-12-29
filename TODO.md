@@ -180,6 +180,9 @@ Leinwand Frage für Frage vorführt, während alle auf dem Handy antworten.
 - [x] Nutzerwunsch (2026-12-29): Minigolf ("Wer hat schon mal …?", `LiveSession.golf`, Frageart `GUESS`): anonym Ja oder
       Nein, dazu schätzen, wie viele Ja sagen; Abstand = Punkte, die wenigsten gewinnen. Das Ja/Nein ist nur ein Zähler.
       Tests: `tests/e2e/live-golf.spec.ts`, `tests/unit/live-golf.test.ts`.
+- [x] Nutzerwunsch (2026-12-29): Warteliste für Minigolf (`LiveSession.suggestOpen`, `LiveSuggestion`): Teilnehmende schlagen
+      auf dem Handy Fragen vor, die Verwaltung übernimmt sie auf der Leinwand als nächste oder ans Ende oder lehnt ab.
+      Tests: `tests/e2e/live-suggestions.spec.ts`.
 
 ---
 

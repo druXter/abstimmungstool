@@ -8,16 +8,19 @@ const labelRow = 'flex items-center gap-2 text-sm font-medium text-gray-800 dark
 
 /**
  * Spielart und Fragen einer Live-Runde (Anlegen und Bearbeiten): Team-Modus (LiveSession.teamMode) und Minigolf
- * (LiveSession.golf) schließen sich aus, und von Minigolf hängt ab, welche Fragearten der Editor anbietet.
+ * (LiveSession.golf) schließen sich aus, und von Minigolf hängt ab, welche Fragearten der Editor anbietet. Mit der
+ * Warteliste (LiveSession.suggestOpen, nur Minigolf) geht es auch ganz ohne eigene Fragen.
  */
-export default function RoundEditor({ teamMode = false, golf: savedGolf = false, initial, ai }: {
+export default function RoundEditor({ teamMode = false, golf: savedGolf = false, suggestOpen = false, initial, ai }: {
   teamMode?: boolean
   golf?: boolean
+  suggestOpen?: boolean
   initial?: EditorQuestion[]
   ai: boolean | null
 }) {
   const [team, setTeam] = useState(teamMode)
   const [golf, setGolf] = useState(savedGolf)
+  const [suggest, setSuggest] = useState(suggestOpen)
 
   return (
     <div className="space-y-4">
@@ -43,8 +46,20 @@ export default function RoundEditor({ teamMode = false, golf: savedGolf = false,
             wenigsten Punkte gewinnen. Ab 3 Teilnehmenden.
           </p>
         </div>
+        {golf && (
+          <div className="ml-6">
+            <label className={`${labelRow} cursor-pointer`}>
+              <input type="checkbox" name="suggestOpen" checked={suggest} onChange={e => setSuggest(e.target.checked)} className="h-4 w-4" />
+              Warteliste: Teilnehmende dürfen Fragen vorschlagen
+            </label>
+            <p className={hintClass}>
+              Vorschläge kommen vom Handy und erscheinen erst, wenn du sie auf der Leinwand übernimmst. Eigene Fragen sind
+              dann freiwillig: Du kannst alle entfernen und nur mit der Warteliste spielen.
+            </p>
+          </div>
+        )}
       </div>
-      <QuestionsEditor initial={initial} ai={ai} golf={golf} />
+      <QuestionsEditor initial={initial} ai={ai} golf={golf} optional={golf && suggest} />
     </div>
   )
 }

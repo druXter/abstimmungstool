@@ -97,11 +97,11 @@ async function shrinkImage(file: File): Promise<File> {
  * richtige Freitext-Antworten oder Schätzwert, optional ein Bild (auch zum Aufdecken). Die Felder heißen q<i>_… (gelesen von parseQuestions in
  * app/live-actions.ts) und werden nach jedem Verschieben/Löschen neu durchnummeriert. Darüber: Fragen aus Text oder von
  * der KI übernehmen (question-tools.tsx, dort auch `ai`). In Minigolf-Runden (`golf`) gibt es GUESS, dafür keine
- * richtigen Lösungen und keine Werkzeuge für Quizfragen.
+ * richtigen Lösungen und keine Werkzeuge für Quizfragen. `optional`: Die Runde darf auch ohne Fragen anfangen (Warteliste).
  */
-export default function QuestionsEditor({ initial, ai, golf }: { initial?: EditorQuestion[]; ai: boolean | null; golf: boolean }) {
+export default function QuestionsEditor({ initial, ai, golf, optional }: { initial?: EditorQuestion[]; ai: boolean | null; golf: boolean; optional: boolean }) {
   // Stabile Schlüssel, damit React beim Verschieben die richtigen Felder (auch die Dateiauswahl) behält.
-  const [questions, setQuestions] = useState(() => (initial?.length ? initial : [emptyQuestion(golf)]).map((q, i) => ({ ...q, key: i, preview: null as string | null })))
+  const [questions, setQuestions] = useState(() => (initial && (initial.length > 0 || optional) ? initial : [emptyQuestion(golf)]).map((q, i) => ({ ...q, key: i, preview: null as string | null })))
   const nextKey = useRef(questions.length)
   // Stand für addQuestions: Der KI-Vorschlag kommt erst Sekunden nach dem Klick, bis dahin kann weitergetippt worden sein.
   const latest = useRef(questions)
@@ -111,6 +111,8 @@ export default function QuestionsEditor({ initial, ai, golf }: { initial?: Edito
     setShownGolf(golf)
     setQuestions(qs => qs.map(q => convertForGolf(q, golf)))
   }
+  // Ohne Warteliste braucht es wieder mindestens eine Frage.
+  if (!optional && questions.length === 0) setQuestions([{ ...emptyQuestion(golf), key: -1, preview: null }])
 
   /** Fertige Fragen anhängen (leere weichen), höchstens bis MAX_QUESTIONS. Gibt zurück, wie viele gepasst haben. */
   const addQuestions = (incoming: ImportedQuestion[]): number => {
@@ -160,7 +162,7 @@ export default function QuestionsEditor({ initial, ai, golf }: { initial?: Edito
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="text-blue-700 dark:text-blue-300 hover:underline disabled:opacity-40">nach oben</button>
               <button type="button" onClick={() => move(i, 1)} disabled={i === questions.length - 1} className="text-blue-700 dark:text-blue-300 hover:underline disabled:opacity-40">nach unten</button>
               <button
-                type="button" disabled={questions.length === 1}
+                type="button" disabled={questions.length === 1 && !optional}
                 onClick={() => setQuestions(qs => qs.filter((_, other) => other !== i))}
                 className="text-red-700 dark:text-red-300 hover:underline disabled:opacity-40"
               >
@@ -408,6 +410,7 @@ export default function QuestionsEditor({ initial, ai, golf }: { initial?: Edito
         )
       })}
 
+      {questions.length === 0 && <p className="text-sm text-gray-600 dark:text-gray-400">Keine eigenen Fragen - gespielt wird, was du aus der Warteliste übernimmst.</p>}
       {questions.length < MAX_QUESTIONS && (
         <button
           type="button"

@@ -28,6 +28,11 @@ export const MAX_MEMBERS_LENGTH = 120
 export const MAX_PLAYERS = 500
 /** Ja/Nein mit Schätzung: Unter so vielen Antworten kein Ergebnis und keine Wertung - sonst wäre klar, wer was gesagt hat. */
 export const GUESS_MIN_ANSWERS = 3
+/** Zeitlimit einer Frage aus der Warteliste, wenn die Runde noch keine Ja/Nein-Frage hat (wie im Editor). */
+const GUESS_TIME_LIMIT = 30
+/** Warteliste: so viele Vorschläge dürfen pro Person bzw. insgesamt gleichzeitig warten. */
+export const MAX_SUGGESTIONS_PER_PLAYER = 3
+export const MAX_SUGGESTIONS = 100
 /** Auswahl beim Anlegen, in Sekunden. 0 = ohne Zeitlimit. */
 export const TIME_LIMITS = [5, 10, 20, 30, 60, 90, 120, 240] as const
 export const DEFAULT_TIME_LIMIT = 20
@@ -189,6 +194,12 @@ export function cleanMembers(input: string): string | null {
   return members === '' ? null : members.slice(0, MAX_MEMBERS_LENGTH).trim()
 }
 
+/** Vorschlag für die Warteliste: eine Zeile, bereinigt wie ein Spitzname, so lang wie eine Frage. Leer -> null. */
+export function cleanSuggestion(input: string): string | null {
+  const text = input.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').replace(/\s+/g, ' ').trim()
+  return text === '' ? null : text.slice(0, MAX_QUESTION_LENGTH).trim()
+}
+
 // ---------------------------------------------------------------------------------------
 // Signal für das Long-Polling. Liegt an globalThis, weil Next.js Route Handler und Server
 // Actions in getrennte Bundles packt - ein Modul-Singleton gäbe es sonst mehrfach. Wirkt nur
@@ -296,14 +307,16 @@ export async function settleQuestion(sessionId: string): Promise<void> {
   if (count > 0) notifyLive(sessionId)
 }
 
-export type LiveControl = 'next' | 'finish' | 'lock' | 'unlock' | 'uncover'
+export const LIVE_CONTROLS = ['next', 'finish', 'lock', 'unlock', 'uncover', 'suggestOn', 'suggestOff'] as const
+export type LiveControl = (typeof LIVE_CONTROLS)[number]
 
 /**
  * Schaltet die Runde weiter (nur Verwaltung, Berechtigung prüft der Aufrufer). `version` ist der
  * Stand, den die Leinwand gesehen hat - ein doppelter Klick oder zwei Leinwände schalten so nicht
  * zweimal weiter. Gibt false zurück, wenn sich inzwischen etwas geändert hat.
  *
- * 'uncover' deckt bei einer Frage mit Aufdeck-Bild ein weiteres Stück auf.
+ * 'uncover' deckt bei einer Frage mit Aufdeck-Bild ein weiteres Stück auf. 'suggestOn'/'suggestOff' öffnet und schließt
+ * die Warteliste einer Minigolf-Runde für neue Vorschläge.
  *
  * LOBBY -> Frage 1 -> (Zeitablauf/alle/Knopf) REVEAL -> [LEADERBOARD nach Quizfragen] -> Frage 2 … -> FINISHED
  */
@@ -322,6 +335,9 @@ export async function controlLive(sessionId: string, op: LiveControl, version: n
 
   if (op === 'lock' || op === 'unlock') {
     data = { joinLocked: op === 'lock' }
+  } else if (op === 'suggestOn' || op === 'suggestOff') {
+    if (!session.golf || session.phase === 'FINISHED') return false
+    data = { suggestOpen: op === 'suggestOn' }
   } else if (op === 'uncover') {
     // Bild aufdecken: ein Stück mehr, nur während einer Frage mit Aufdeck-Bild.
     const current = session.questions[session.currentIndex]
@@ -364,8 +380,48 @@ export async function controlLive(sessionId: string, op: LiveControl, version: n
   }
 
   const { count } = await prisma.liveSession.updateMany({ where: guard, data: { ...data, version: { increment: 1 } } })
+  // Nicht gespielte Vorschläge verschwinden mit dem Ende - an ihnen hinge sonst dauerhaft, von wem sie sind.
+  if (count > 0 && data === finish) await prisma.liveSuggestion.deleteMany({ where: { sessionId } })
   if (count > 0) notifyLive(sessionId)
   return count > 0
+}
+
+export type TakeResult = 'ok' | 'gone' | 'full'
+
+/**
+ * Übernimmt einen Vorschlag aus der Warteliste als GUESS-Frage, direkt nach der aktuellen Frage (`next`) oder ans Ende
+ * (Berechtigung prüft der Aufrufer). Gestellte Fragen verschieben sich nie. Der Vorschlag wird dabei gelöscht, von wem
+ * er kam, ist danach nirgends mehr gespeichert. Das Zeitlimit kommt von der letzten Ja/Nein-Frage der Runde.
+ */
+export async function takeSuggestion(sessionId: string, suggestionId: string, next: boolean): Promise<TakeResult> {
+  const result = await prisma.$transaction(async (tx): Promise<TakeResult> => {
+    // Zuerst die neue Version: Schaltet gleichzeitig jemand weiter (controlLive), scheitert das an der alten Version,
+    // statt mit verschobenen Fragen zu rechnen.
+    const { count } = await tx.liveSession.updateMany({
+      where: { id: sessionId, golf: true, phase: { not: 'FINISHED' } }, data: { version: { increment: 1 } }
+    })
+    const suggestion = count > 0 ? await tx.liveSuggestion.findFirst({ where: { id: suggestionId, sessionId } }) : null
+    if (!suggestion) return 'gone'
+    const { currentIndex, questions } = await tx.liveSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      select: { currentIndex: true, questions: { orderBy: { position: 'asc' }, select: { id: true, position: true, kind: true, timeLimit: true } } }
+    })
+    if (questions.length >= MAX_QUESTIONS) return 'full'
+
+    const position = next ? currentIndex + 1 : questions.length
+    // Von hinten her, sonst stoßen die Positionen aneinander (@@unique([sessionId, position])).
+    for (const q of questions.filter(q => q.position >= position).reverse()) {
+      await tx.liveQuestion.update({ where: { id: q.id }, data: { position: q.position + 1 } })
+    }
+    const model = questions.findLast(q => q.kind === 'GUESS')
+    await tx.liveQuestion.create({
+      data: { sessionId, position, text: suggestion.text, kind: 'GUESS', timeLimit: model ? model.timeLimit : GUESS_TIME_LIMIT }
+    })
+    await tx.liveSuggestion.delete({ where: { id: suggestion.id } })
+    return 'ok'
+  })
+  notifyLive(sessionId)
+  return result
 }
 
 // ---------------------------------------------------------------------------------------
@@ -638,6 +694,8 @@ export type LiveView = {
   teamMode: boolean
   /** Wertung Minigolf (LiveSession.golf): die wenigsten Punkte gewinnen. */
   golf: boolean
+  /** Minigolf: Teilnehmende dürfen gerade Fragen vorschlagen (LiveSession.suggestOpen). */
+  suggestOpen: boolean
   questionCount: number
   /** Nummer der aktuellen Frage (0-basiert), -1 in der Lobby. */
   index: number
@@ -685,6 +743,8 @@ export type LiveView = {
   }
   /** Nur Leinwand: alle Teilnehmenden (Lobby, zum Entfernen). */
   players?: { id: string; nickname: string; members: string | null }[]
+  /** Nur Leinwand mit Anmeldung (nie der Bildschirm), nur Minigolf: die Warteliste, älteste zuerst, ohne Namen. */
+  suggestions?: { id: string; text: string }[]
   /** Rangliste (Leinwand: Top 5 bzw. Top 10 am Ende). */
   leaderboard?: Standing[]
   /** Nur Teilnehmende: eigener Stand (score/rank nur ab der Auflösung, sonst 0). */
@@ -700,6 +760,8 @@ export type LiveView = {
     answerText: string | null
     points: number | null
     correct: boolean | null
+    /** Eigene Vorschläge, die noch in der Warteliste stehen. */
+    suggestions: { id: string; text: string }[]
   }
 }
 
@@ -707,9 +769,10 @@ export type LiveView = {
  * Baut die Ansicht für die Leinwand (`playerId` null) oder eine teilnehmende Person. Richtige
  * Antworten und die Verteilung stehen erst ab der Auflösung darin - auch für die Leinwand,
  * deren Daten im Browser einsehbar wären. Ausnahme Wortwolke: Sie hat nichts zu verraten und
- * wächst auf der Leinwand live mit.
+ * wächst auf der Leinwand live mit. `screen`: der Bildschirm-Link - wie die Leinwand, aber ohne die Warteliste, denn
+ * ungeprüfte Vorschläge gehen nur die Verwaltung etwas an.
  */
-export async function loadView(sessionId: string, playerId: string | null): Promise<LiveView | null> {
+export async function loadView(sessionId: string, playerId: string | null, screen = false): Promise<LiveView | null> {
   const session = await prisma.liveSession.findUnique({
     where: { id: sessionId },
     include: { questions: { orderBy: { position: 'asc' }, include: { answers: { orderBy: { position: 'asc' } } } } }
@@ -723,7 +786,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
   // Der Punktestand kostet eine Abfrage über alle - nur laden, wo er angezeigt wird.
   const needsStandings = host ? session.phase === 'LEADERBOARD' || session.phase === 'FINISHED' : revealed
 
-  const [players, playerCount, responses, table] = await Promise.all([
+  const [players, playerCount, responses, table, suggestions] = await Promise.all([
     host
       ? prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true, members: true }, orderBy: { createdAt: 'asc' } })
       : prisma.livePlayer.findMany({ where: { id: playerId, sessionId }, select: { id: true, nickname: true, members: true } }),
@@ -734,7 +797,10 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
           select: { playerId: true, answerId: true, choices: true, numberValue: true, text: true, textKey: true, hidden: true, judgedCorrect: true, points: true }
         })
       : [],
-    needsStandings ? standings(sessionId, session.golf) : Promise.resolve([] as Standing[])
+    needsStandings ? standings(sessionId, session.golf) : Promise.resolve([] as Standing[]),
+    session.golf && !screen && session.phase !== 'FINISHED'
+      ? prisma.liveSuggestion.findMany({ where: { sessionId, ...(host ? {} : { playerId }) }, select: { id: true, text: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+      : []
   ])
   if (!host && players.length === 0) return null
 
@@ -801,6 +867,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
     joinLocked: session.joinLocked,
     teamMode: session.teamMode,
     golf: session.golf,
+    suggestOpen: session.golf && session.suggestOpen,
     questionCount: session.questions.length,
     index: session.currentIndex,
     playerCount,
@@ -810,6 +877,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
 
   if (host) {
     view.players = players
+    if (session.golf && !screen) view.suggestions = suggestions
     if (session.phase === 'LEADERBOARD') view.leaderboard = table.slice(0, 5)
     if (session.phase === 'FINISHED') view.leaderboard = table.slice(0, 10)
   } else {
@@ -824,7 +892,8 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
       answerIds: response ? chosenIds(response) : [],
       answerText: response && current ? describeResponse(current, response) : null,
       points: current?.kind === 'GUESS' ? guessPoints(guess, players[0].id) : revealed && response ? response.points : null,
-      correct: revealed && current && quizNow && current.kind !== 'GUESS' ? !!response && isCorrectResponse(current, response) : null
+      correct: revealed && current && quizNow && current.kind !== 'GUESS' ? !!response && isCorrectResponse(current, response) : null,
+      suggestions
     }
     // Teilnehmende sehen am Ende nur das Treppchen, nicht die Liste aller anderen.
     if (session.phase === 'FINISHED') view.leaderboard = table.slice(0, 3)

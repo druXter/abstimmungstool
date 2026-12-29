@@ -35,7 +35,7 @@ export default async function ManageLivePage({
   const session = await prisma.liveSession.findUnique({
     where: { id },
     include: {
-      _count: { select: { players: true } },
+      _count: { select: { players: true, suggestions: true } },
       owner: { select: { email: true, name: true } },
       access: { select: { id: true, user: { select: { email: true, name: true } } }, orderBy: { createdAt: 'asc' } }
     }
@@ -136,6 +136,12 @@ export default async function ManageLivePage({
             <h2 className="font-semibold">{played ? 'Ergebnisse' : 'Fragen'}</h2>
             {played && <a href={`/live/${id}/verwalten/export`} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">CSV-Export ↓</a>}
           </div>
+          {session.golf && session.phase !== 'FINISHED' && (session.suggestOpen || session._count.suggestions > 0) && (
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Warteliste: {session._count.suggestions === 1 ? '1 Vorschlag' : `${session._count.suggestions} Vorschläge`} von Teilnehmenden
+              {session.suggestOpen ? '' : ' (für neue geschlossen)'}. Übernehmen und ablehnen kannst du sie auf der Leinwand.
+            </p>
+          )}
           {questions.map((q, i) => {
             const total = q.responses.length
             return (
@@ -242,7 +248,7 @@ export default async function ManageLivePage({
             <h2 className="font-semibold">Weitere Aktionen</h2>
             <div className="flex flex-wrap gap-3">
               {(session.phase !== 'LOBBY' || session._count.players > 0) && (
-                <ConfirmForm action={resetLive} message="Neu starten? Teilnehmende und alle Antworten dieser Runde werden gelöscht, es gibt eine neue PIN.">
+                <ConfirmForm action={resetLive} message="Neu starten? Teilnehmende, ihre Vorschläge und alle Antworten dieser Runde werden gelöscht, es gibt eine neue PIN.">
                   {hidden}
                   <button type="submit" className={buttonClass('secondary')}>↺ Neu starten</button>
                 </ConfirmForm>
@@ -262,7 +268,7 @@ export default async function ManageLivePage({
             </div>
             {(session.phase !== 'LOBBY' || session._count.players > 0) && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Neu starten führt zurück in die Lobby: neue PIN, Teilnehmende und Antworten werden gelöscht, die Fragen bleiben.
+                Neu starten führt zurück in die Lobby: neue PIN, Teilnehmende und Antworten werden gelöscht, die Fragen bleiben{session.golf && ' (auch die aus der Warteliste übernommenen)'}.
               </p>
             )}
             {canCopy && (

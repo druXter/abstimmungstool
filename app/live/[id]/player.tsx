@@ -6,6 +6,7 @@ import type { LiveView } from '../../lib/live'
 import { answerLive, saveTeamMembers, type LiveAnswerInput } from '../../live-actions'
 import { useCountdown, useLiveView } from '../use-live-view'
 import { ANSWER_STYLES, AnswerShape } from '../shapes'
+import SuggestBox from './suggest-box'
 import { EstimateSummary, formatDe, points, QuestionImage, RankingList, WordCloud } from '../displays'
 
 /**
@@ -23,6 +24,8 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
   const [invalid, setInvalid] = useState(false)
   // Eingaben der aktuellen Frage (Mehrfachauswahl, Zahl, Wort) - beim Fragewechsel zurückgesetzt.
   const [draft, setDraft] = useState<{ index: number; ids: string[]; value: string; text: string; yes: boolean | null }>({ index: -1, ids: [], value: '', text: '', yes: null })
+  // Entwurf für die Warteliste (Minigolf) - bleibt über Fragen hinweg stehen.
+  const [suggestion, setSuggestion] = useState('')
   const remaining = useCountdown(view.question?.endsAt ?? null, offset)
   const me = view.me
 
@@ -314,6 +317,10 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
           )
         )}
       </div>
+      {/* Nicht, solange eine Frage auf die eigene Antwort wartet. */}
+      {view.golf && view.phase !== 'FINISHED' && (view.phase !== 'QUESTION' || answered || late === view.index) && (
+        <SuggestBox sessionId={sessionId} open={view.suggestOpen} waiting={me.suggestions} value={suggestion} onChange={setSuggestion} onDone={refresh} />
+      )}
     </Shell>
   )
 }

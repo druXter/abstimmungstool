@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25; Live-Runden als Minigolf, 2026-12-29). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25; Live-Runden als Minigolf samt Warteliste, 2026-12-29). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -100,6 +100,13 @@ export default function DatenschutzPage() {
             Verwaltung. Antworten alle gleich, ist damit allerdings auch deine Antwort bekannt. Mit deinem Spitznamen
             gespeichert werden deine Schätzung und die Antwortzeit; auf der Leinwand stehen alle Schätzungen ohne Namen,
             die Punkte mit.
+          </p>
+          <p className="mt-2">
+            Lässt eine Minigolf-Runde <strong>Vorschläge</strong> zu, kannst du eigene Fragen in eine Warteliste stellen. Wer
+            die Runde verwaltet, sieht den Text, aber nicht, von wem er kommt. Solange dein Vorschlag wartet, speichern wir,
+            dass er von dir ist, damit du ihn sehen und zurückziehen kannst. Wird er übernommen, erscheint er ohne Namen
+            als Frage für alle, und diese Zuordnung wird gelöscht. Abgelehnte Vorschläge und solche, die am Ende der Runde
+            noch warten, löschen wir ganz. Schreib nichts hinein, was dich oder andere erkennbar macht.
           </p>
           <p className="mt-2">
             <strong>Fragebögen:</strong> Füllst du einen Fragebogen aus, speichern wir deine Antworten (gewählte

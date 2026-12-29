@@ -14,9 +14,9 @@ import { deleteUnusedImages, readImage } from './lib/live-images'
 import { AI_DIFFICULTIES, AI_MAX_QUESTIONS, AI_MAX_TOPIC_LENGTH, quizTask, readQuizQuestions, type AiDifficulty } from './lib/live-ai'
 import type { ImportedQuestion } from './lib/live-import'
 import {
-  ANSWER_GRACE_MS, cleanMembers, cleanNickname, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isFullRanking, isQuiz,
-  LIVE_QUESTION_KINDS, MAX_ANSWER_LENGTH, MAX_ANSWERS, MAX_PLAYERS, MAX_QUESTION_LENGTH, MAX_QUESTIONS, MIN_ANSWERS,
-  nicknameKey, notifyLive, pointsFor, settleQuestion, textMatches, TIME_LIMITS, type LiveControl, type LiveLevel
+  ANSWER_GRACE_MS, cleanMembers, cleanNickname, cleanSuggestion, cleanTextAnswer, cleanWord, controlLive, estimatePoints, freePin, getLiveLevel, isCorrectResponse, isFullRanking, isQuiz,
+  LIVE_CONTROLS, LIVE_QUESTION_KINDS, MAX_ANSWER_LENGTH, MAX_ANSWERS, MAX_PLAYERS, MAX_QUESTION_LENGTH, MAX_QUESTIONS, MAX_SUGGESTIONS, MAX_SUGGESTIONS_PER_PLAYER, MIN_ANSWERS,
+  nicknameKey, notifyLive, pointsFor, settleQuestion, takeSuggestion, textMatches, TIME_LIMITS, type LiveControl, type LiveLevel, type TakeResult
 } from './lib/live'
 
 const MAX_TITLE_LENGTH = 200
@@ -130,10 +130,13 @@ async function manageableSession(sessionId: string, required: LiveLevel = 'moder
   return session
 }
 
-/** Spielart aus dem Formular (app/live/round-editor.tsx). Minigolf schließt den Team-Modus aus (schema.prisma LiveSession.golf). */
-function roundMode(formData: FormData): { golf: boolean; teamMode: boolean } {
+/**
+ * Spielart aus dem Formular (app/live/round-editor.tsx). Minigolf schließt den Team-Modus aus (schema.prisma
+ * LiveSession.golf), die Warteliste gibt es nur dort - mit ihr darf eine Runde auch ohne eigene Fragen anfangen.
+ */
+function roundMode(formData: FormData): { golf: boolean; teamMode: boolean; suggestOpen: boolean } {
   const golf = formData.get('golf') === 'on'
-  return { golf, teamMode: !golf && formData.get('teamMode') === 'on' }
+  return { golf, teamMode: !golf && formData.get('teamMode') === 'on', suggestOpen: golf && formData.get('suggestOpen') === 'on' }
 }
 
 export async function createLive(formData: FormData) {
@@ -143,7 +146,7 @@ export async function createLive(formData: FormData) {
   const title = formString(formData, 'title', MAX_TITLE_LENGTH)
   const mode = roundMode(formData)
   const questions = await parseQuestions(formData, mode.golf)
-  if (!title || questions.length === 0) redirect('/live/neu?fehler=leer')
+  if (!title || (questions.length === 0 && !mode.suggestOpen)) redirect('/live/neu?fehler=leer')
 
   const pin = await freePin()
   const session = await prisma.$transaction(async tx => {
@@ -162,7 +165,7 @@ export async function updateLive(formData: FormData) {
   const title = formString(formData, 'title', MAX_TITLE_LENGTH)
   const mode = roundMode(formData)
   const questions = await parseQuestions(formData, mode.golf)
-  if (!title || questions.length === 0) redirect(`/live/${session.id}/bearbeiten?fehler=leer`)
+  if (!title || (questions.length === 0 && !mode.suggestOpen)) redirect(`/live/${session.id}/bearbeiten?fehler=leer`)
   if (await prisma.liveResponse.count({ where: { question: { sessionId: session.id } } })) {
     redirect(`/live/${session.id}/verwalten?fehler=gespielt`)
   }
@@ -170,6 +173,7 @@ export async function updateLive(formData: FormData) {
   await prisma.$transaction(async tx => {
     await tx.liveQuestion.deleteMany({ where: { sessionId: session.id } })
     await writeQuestions(tx, session.id, questions)
+    if (!mode.golf) await tx.liveSuggestion.deleteMany({ where: { sessionId: session.id } })
     await tx.liveSession.update({ where: { id: session.id }, data: { title, ...mode, version: { increment: 1 } } })
   }, { timeout: 20_000 })
   await deleteUnusedImages(session.id)
@@ -178,7 +182,7 @@ export async function updateLive(formData: FormData) {
 }
 
 /**
- * Runde duplizieren (wie duplicatePoll): Fragen, Bilder und Spielart (Team-Modus, Minigolf) in eine neue Runde des angemeldeten Kontos, ohne
+ * Runde duplizieren (wie duplicatePoll): Fragen, Bilder und Spielart (Team-Modus, Minigolf, Warteliste an oder aus) in eine neue Runde des angemeldeten Kontos, ohne
  * Teilnehmende, Antworten, geteilte Konten und Bildschirm-Link - danach gleich in den Editor, zum Abwandeln.
  */
 export async function copyLive(formData: FormData) {
@@ -189,7 +193,7 @@ export async function copyLive(formData: FormData) {
   const pin = await freePin()
   const copy = await prisma.$transaction(async tx => {
     const created = await tx.liveSession.create({
-      data: { title: `${source.title} (Kopie)`.slice(0, MAX_TITLE_LENGTH), ownerId: user.id, pin, teamMode: source.teamMode, golf: source.golf }
+      data: { title: `${source.title} (Kopie)`.slice(0, MAX_TITLE_LENGTH), ownerId: user.id, pin, teamMode: source.teamMode, golf: source.golf, suggestOpen: source.suggestOpen }
     })
     const questions = await tx.liveQuestion.findMany({
       where: { sessionId: source.id },
@@ -306,13 +310,30 @@ export async function updateLiveScreen(formData: FormData) {
 
 /** Leinwand: weiterschalten, beenden, Beitritt sperren/öffnen (siehe controlLive). */
 export async function controlLiveAction(sessionId: string, op: LiveControl, version: number): Promise<boolean> {
-  if (typeof sessionId !== 'string' || !['next', 'finish', 'lock', 'unlock', 'uncover'].includes(op) || !Number.isInteger(version)) return false
+  if (typeof sessionId !== 'string' || !LIVE_CONTROLS.includes(op) || !Number.isInteger(version)) return false
   const session = await manageableSession(sessionId)
   if (!session) return false
   return controlLive(session.id, op, version)
 }
 
-/** Leinwand: eine teilnehmende Person entfernen (samt ihren Antworten). */
+/** Leinwand: einen Vorschlag aus der Warteliste als Frage übernehmen, als nächste oder ans Ende (takeSuggestion). */
+export async function takeLiveSuggestion(sessionId: string, suggestionId: string, next: boolean): Promise<TakeResult> {
+  if (typeof sessionId !== 'string' || typeof suggestionId !== 'string' || typeof next !== 'boolean') return 'gone'
+  const session = await manageableSession(sessionId)
+  return session ? takeSuggestion(session.id, suggestionId, next) : 'gone'
+}
+
+/** Leinwand: einen Vorschlag ablehnen (löschen). */
+export async function rejectLiveSuggestion(sessionId: string, suggestionId: string): Promise<void> {
+  if (typeof sessionId !== 'string' || typeof suggestionId !== 'string') return
+  const session = await manageableSession(sessionId)
+  if (!session) return
+  await prisma.liveSuggestion.deleteMany({ where: { id: suggestionId, sessionId: session.id } })
+  // 'state', damit der Vorschlag auch auf dem Handy verschwindet, von dem er kam.
+  notifyLive(session.id)
+}
+
+/** Leinwand: eine teilnehmende Person entfernen (samt ihren Antworten und Vorschlägen). */
 export async function kickLivePlayer(sessionId: string, playerId: string): Promise<void> {
   if (typeof sessionId !== 'string' || typeof playerId !== 'string') return
   const session = await manageableSession(sessionId)
@@ -425,6 +446,38 @@ export async function saveTeamMembers(sessionId: string, members: string): Promi
   })
   if (count > 0) notifyLive(sessionId, 'activity')
   return count > 0
+}
+
+export type SuggestResult = { ok: true } | { ok: false; reason: 'gone' | 'closed' | 'invalid' | 'limit' | 'full' }
+
+/** Minigolf: eine Frage in die Warteliste stellen (LiveSuggestion). Gespielt wird sie erst, wenn die Verwaltung sie übernimmt. */
+export async function addLiveSuggestion(sessionId: string, input: string): Promise<SuggestResult> {
+  if (typeof sessionId !== 'string' || typeof input !== 'string') return { ok: false, reason: 'invalid' }
+  const player = await currentPlayer(sessionId)
+  if (!player) return { ok: false, reason: 'gone' }
+  const text = cleanSuggestion(input)
+  if (!text) return { ok: false, reason: 'invalid' }
+  const session = await prisma.liveSession.findUnique({ where: { id: sessionId }, select: { golf: true, suggestOpen: true, phase: true } })
+  if (!session?.golf || !session.suggestOpen || session.phase === 'FINISHED') return { ok: false, reason: 'closed' }
+
+  const [mine, all] = await Promise.all([
+    prisma.liveSuggestion.count({ where: { playerId: player.id } }),
+    prisma.liveSuggestion.count({ where: { sessionId } })
+  ])
+  if (mine >= MAX_SUGGESTIONS_PER_PLAYER) return { ok: false, reason: 'limit' }
+  if (all >= MAX_SUGGESTIONS) return { ok: false, reason: 'full' }
+  await prisma.liveSuggestion.create({ data: { sessionId, playerId: player.id, text } })
+  notifyLive(sessionId, 'activity')
+  return { ok: true }
+}
+
+/** Minigolf: einen eigenen, noch wartenden Vorschlag zurückziehen. */
+export async function withdrawLiveSuggestion(sessionId: string, suggestionId: string): Promise<void> {
+  if (typeof sessionId !== 'string' || typeof suggestionId !== 'string') return
+  const player = await currentPlayer(sessionId)
+  if (!player) return
+  const { count } = await prisma.liveSuggestion.deleteMany({ where: { id: suggestionId, playerId: player.id } })
+  if (count > 0) notifyLive(sessionId, 'activity')
 }
 
 export type AnswerResult = { ok: true } | { ok: false; reason: 'gone' | 'late' | 'invalid' }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GUESS_MIN_ANSWERS, guessPoints, guessResult, isCorrectResponse, isSettled } from '../../app/lib/live'
+import { cleanSuggestion, GUESS_MIN_ANSWERS, guessPoints, guessResult, isCorrectResponse, isSettled } from '../../app/lib/live'
 
 // Live-Runden, Minigolf (Frageart GUESS): Punkte = Abstand der Schätzung zur Zahl der Ja-Stimmen, Ja-Zahl erst nach der Auflösung.
 const revealed = { phase: 'REVEAL' as const, currentIndex: 0 }
@@ -38,4 +38,10 @@ it('isSettled: nur gestellte und aufgelöste Fragen, auch nach vorzeitigem Beend
 it('GUESS kennt kein Richtig', () => {
   const q = { kind: 'GUESS' as const, target: null, tolerance: null, answers: [] }
   expect(isCorrectResponse(q, { answerId: null, choices: null, numberValue: 5, text: null, judgedCorrect: null })).toBe(false)
+})
+
+it('cleanSuggestion: eine Zeile, ohne Steuerzeichen, höchstens so lang wie eine Frage', () => {
+  expect(cleanSuggestion('  Wer war\n schon​ mal\tin Rom? ')).toBe('Wer war schon mal in Rom?')
+  expect(cleanSuggestion(' \n​ ')).toBeNull()
+  expect(cleanSuggestion('x'.repeat(500))).toHaveLength(200)
 })

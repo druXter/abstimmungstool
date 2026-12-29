@@ -78,7 +78,7 @@ anlegt und verwaltet (siehe "Konten" unten).
 * **Live-Runden wie bei Kahoot** - siehe "Live-Runden" unten: mehrere Fragen, die die Verwaltung
   Frage für Frage auf einer Leinwand vorführt; alle antworten gleichzeitig auf dem Handy (PIN +
   Spitzname, kein Konto), optional als Quiz mit Punkten, Rangliste und Siegertreppchen, mit Musik und Tönen oder in
-  Teams (ein Handy pro Team) oder als Minigolf ("Wer hat schon mal …?": anonym Ja oder Nein und schätzen, wie viele Ja sagen). Fragen lassen sich aus Text übernehmen oder von einer KI vorschlagen, Runden duplizieren.
+  Teams (ein Handy pro Team) oder als Minigolf ("Wer hat schon mal …?": anonym Ja oder Nein und schätzen, wie viele Ja sagen; Teilnehmende können dort eigene Fragen vorschlagen). Fragen lassen sich aus Text übernehmen oder von einer KI vorschlagen, Runden duplizieren.
 * **Fragebögen** - siehe "Fragebögen" unten: mehrere Fragen mit Einfach-/Mehrfachauswahl, Freitext und
   linearer Skala zum Ausfüllen ohne Konto, anonym oder einmal pro Gerät, per Link oder **eingebettet per
   iFrame** in andere Apps (z.B. Feedback in der Campus-App). Optional fasst eine KI (OpenAI) die Freitext-Antworten
@@ -621,6 +621,15 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
     (`GUESS_MIN_ANSWERS`) gibt es kein Ergebnis und keine Punkte.
   * **Grenze:** Sagen alle dasselbe, ist die Antwort aller bekannt. Die einzelnen Schätzungen mit Spitznamen sieht nur die
     Verwaltung; eine Schätzung von 0 legt ein eigenes Nein nahe.
+  * **Warteliste** (`LiveSession.suggestOpen`, `LiveSuggestion`): Teilnehmende schlagen auf dem Handy eigene Fragen vor, in
+    der Lobby und immer, wenn sie gerade nichts beantworten müssen - höchstens 3 wartende pro Person, 100 pro Runde,
+    zurückziehen geht jederzeit. Gespielt wird nur, was die Verwaltung auf der Leinwand unter "Warteliste" übernimmt: als
+    nächste Frage oder ans Ende (`takeSuggestion`; Zeitlimit wie die letzte Ja/Nein-Frage der Runde, sonst 30 s).
+    Ablehnen löscht. Die Liste ist eingeklappt und fehlt auf dem Bildschirm-Link (`loadView`, `screen`), damit nichts
+    Ungeprüftes an der Wand steht. Einschalten im Editor oder jederzeit auf der Leinwand; mit Warteliste darf eine Runde
+    auch ohne eigene Fragen anfangen.
+  * Von wem ein Vorschlag ist, zeigt keine Ansicht. Gespeichert ist es nur, solange er wartet: Beim Übernehmen, Ablehnen
+    und am Ende der Runde wird die Zeile gelöscht. Übernommene Fragen bleiben in der Runde, auch nach "Neu starten".
 * **Fragearten** (`LiveQuestion.kind`):
 
   | Art | Handy | Quiz, wenn … | Punkte |
@@ -1168,7 +1177,7 @@ Auto-Schließen und Quorum (`comfort.spec.ts`) und die Terminabstimmung samt Üb
 (`final-date.spec.ts`; rsvp-app spielt dort `tests/e2e/rsvp-server.ts`, Port 2642) und die Live-Runden
 (`live.spec.ts`: Leinwand und mehrere Handys als eigene Browser-Kontexte im Gleichtakt, Punkte,
 Zeitablauf, Entfernen, Berechtigungen; `live-extras.spec.ts`: Mehrfachauswahl, Schätzfrage, Wortwolke,
-Teilen, CSV-Export, Bilder; `live-tools.spec.ts`: Duplizieren, Fragen aus Text und von der KI, Ton, Team-Modus; `live-golf.spec.ts`: Minigolf samt Anonymität), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
+Teilen, CSV-Export, Bilder; `live-tools.spec.ts`: Duplizieren, Fragen aus Text und von der KI, Ton, Team-Modus; `live-golf.spec.ts`: Minigolf samt Anonymität; `live-suggestions.spec.ts`: Warteliste), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
 Pflicht und Höchstzahl, Raster am Handy und am Desktop, Auswertung und CSV, Sperre der Fragen, Header und Einbetten in andere Websites - die
 einbettenden Seiten liefern kleine Server auf `localhost:3697-3699` aus) und die Oberfläche der Verwaltung (`admin-ui.spec.ts`: Vorlagen beim Anlegen, Übersicht,
 Reiter samt Token bei Alt-Abstimmungen, Einstellungen, Freigaben, Konto-Menü). Mails fängt ein kleiner

@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useWakeLock } from 'suite-kit/ui'
-import type { LiveAnswerView, LiveView } from '../../../lib/live'
+import type { LiveAnswerView, LiveControl, LiveView } from '../../../lib/live'
 import { controlLiveAction, hideLiveWord, judgeLiveText, kickLivePlayer } from '../../../live-actions'
 import { useCountdown, useLiveView } from '../../use-live-view'
 import { useLiveSound } from '../../sound'
@@ -11,6 +11,7 @@ import { ANSWER_STYLES, AnswerShape } from '../../shapes'
 import QrCode from '../../../ui/qr-code'
 import { EstimateLine, EstimateSummary, points, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
 import RevealImage from '../../reveal-image'
+import SuggestionQueue from './suggestion-queue'
 
 /**
  * Leinwand einer Live-Runde (für Beamer/Bildschirm im Raum): Lobby mit PIN und QR-Code, Frage
@@ -28,11 +29,13 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
   const [confirmKick, setConfirmKick] = useState<string | null>(null)
   // Freitext bei der Auflösung: ausgewählte Antwort (zum Werten oder Ausblenden).
   const [picked, setPicked] = useState<{ questionId: string; key: string; text: string } | null>(null)
+  // Warteliste (Minigolf) eingeklappt, damit ungeprüfte Vorschläge nicht ungewollt an der Wand stehen.
+  const [queueOpen, setQueueOpen] = useState(false)
   const remaining = useCountdown(view.question?.endsAt ?? null, offset)
   const soundButton = useRef<HTMLButtonElement>(null)
   const sound = useLiveSound(status === 'gone' ? null : view.phase, view.index, remaining, soundButton)
 
-  const control = (op: 'next' | 'finish' | 'lock' | 'unlock' | 'uncover') =>
+  const control = (op: LiveControl) =>
     startTransition(async () => {
       await controlLiveAction(sessionId, op, view.version)
       refresh()
@@ -85,6 +88,12 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
     : view.phase === 'REVEAL' && q?.quiz ? 'Rangliste'
     : isLast ? 'Zum Ergebnis'
     : 'Nächste Frage'
+  const waiting = view.suggestions?.length ?? 0
+  const lost = waiting === 0 ? '' : ` In der Warteliste ${waiting === 1 ? 'steht noch 1 Vorschlag, der' : `stehen noch ${waiting} Vorschläge, die`} dabei gelöscht ${waiting === 1 ? 'wird' : 'werden'}.`
+  const next = () => {
+    if (nextLabel === 'Zum Ergebnis' && lost && !confirm(`Live-Runde beenden?${lost}`)) return
+    control('next')
+  }
 
   return (
     <Shell>
@@ -118,6 +127,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
                   {view.playerCount < 3 && ' Ab 3 Teilnehmenden.'}
                 </p>
               )}
+              {view.suggestOpen && <p className="text-xl text-gray-300">Eigene Fragen? <span className="font-semibold text-white">Auf dem Handy vorschlagen.</span></p>}
               {view.joinLocked && <p className="text-amber-300 font-semibold">Beitritt ist gesperrt.</p>}
             </div>
             {view.pin && (
@@ -285,9 +295,23 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
         )}
       </div>
 
+      {!screen && view.golf && queueOpen && view.phase !== 'FINISHED' && (
+        <SuggestionQueue
+          sessionId={sessionId} view={view} disabled={pending} onDone={refresh}
+          onToggle={() => control(view.suggestOpen ? 'suggestOff' : 'suggestOn')}
+        />
+      )}
       {!screen && view.phase !== 'FINISHED' && (
         <footer className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {view.golf && (
+              <button
+                type="button" aria-expanded={queueOpen} aria-controls="warteliste" onClick={() => setQueueOpen(!queueOpen)}
+                className={`rounded px-3 py-2 text-sm ${waiting > 0 ? 'bg-purple-700 hover:bg-purple-600' : 'bg-white/10 hover:bg-white/20'}`}
+              >
+                Warteliste ({waiting})
+              </button>
+            )}
             <button
               type="button" disabled={pending} onClick={() => control(view.joinLocked ? 'unlock' : 'lock')}
               className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/20 disabled:opacity-50"
@@ -297,14 +321,15 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
             {view.phase !== 'LOBBY' && (
               <button
                 type="button" disabled={pending}
-                onClick={() => { if (confirm('Live-Runde jetzt beenden?')) control('finish') }}
+                onClick={() => { if (confirm(`Live-Runde jetzt beenden?${lost}`)) control('finish') }}
                 className="rounded bg-white/10 px-3 py-2 text-sm hover:bg-white/20 disabled:opacity-50"
               >
                 Beenden
               </button>
             )}
           </div>
-          <span className="flex flex-wrap gap-2">
+          <span className="flex flex-wrap items-center gap-2">
+            {view.phase === 'LOBBY' && view.questionCount === 0 && <span className="text-sm text-amber-300">Übernimm zuerst eine Frage aus der Warteliste.</span>}
             {q?.reveal && (
               <button
                 type="button" disabled={pending} onClick={() => control('uncover')}
@@ -314,7 +339,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
               </button>
             )}
             <button
-              type="button" disabled={pending || (view.phase === 'LOBBY' && view.playerCount === 0)} onClick={() => control('next')}
+              type="button" disabled={pending || (view.phase === 'LOBBY' && (view.playerCount === 0 || view.questionCount === 0))} onClick={next}
               className="rounded-lg bg-white text-gray-900 font-bold text-xl px-8 py-3 hover:bg-gray-200 disabled:opacity-50"
             >
               {nextLabel}
