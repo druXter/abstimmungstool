@@ -36,14 +36,30 @@ const KINDS: { kind: LiveQuestionKind; label: string; hint: string }[] = [
   { kind: 'RANKING', label: 'Rangfolge', hint: 'Alle Antworten in die eigene Reihenfolge bringen (antippen: zuerst der Favorit). Die Leinwand zeigt die gemeinsame Rangfolge: Platz 1 von n Antworten bringt n-1 Punkte, Platz 2 n-2 usw. (Borda). Als Quiz zählt nur genau die richtige Reihenfolge.' },
   { kind: 'TEXT', label: 'Freitext', hint: 'Antwort frei eintippen (z.B. zum Bild-Rätsel). Mit richtigen Antworten eine Quizfrage: Groß-/Kleinschreibung, Akzente, Satzzeichen und kleine Tippfehler zählen nicht.' },
   { kind: 'ESTIMATE', label: 'Schätzfrage', hint: 'Eine Zahl schätzen. Mit richtigem Wert eine Quizfrage: Punkte nach Nähe, außerhalb der Toleranz keine.' },
+  { kind: 'GUESS', label: 'Ja/Nein mit Schätzung', hint: 'Alle antworten anonym mit Ja oder Nein und schätzen, wie viele Ja sagen. Gespeichert wird nur die Zahl der Ja-Stimmen, nicht von wem sie kommen - auch du siehst es nicht.' },
   { kind: 'WORDCLOUD', label: 'Wortwolke', hint: 'Ein kurzer Begriff pro Person, die Leinwand zeigt eine Wortwolke. Keine Punkte; Unpassendes lässt sich dort ausblenden.' }
 ]
 
-function emptyQuestion(): EditorQuestion {
+function emptyQuestion(golf = false): EditorQuestion {
   return {
-    text: '', kind: 'CHOICE', timeLimit: 20, target: '', tolerance: '', unit: '', imageId: null, imageReveal: false,
+    text: '', kind: golf ? 'GUESS' : 'CHOICE', timeLimit: golf ? 30 : 20, target: '', tolerance: '', unit: '', imageId: null, imageReveal: false,
     answers: Array.from({ length: 4 }, () => ({ label: '', correct: false }))
   }
+}
+
+const YES_NO = ['Ja', 'Nein']
+
+/**
+ * Minigolf ein- oder ausgeschaltet: GUESS gibt es nur dort. Beim Ausschalten bleibt die Frage als Ja/Nein-Umfrage
+ * erhalten, beim Einschalten werden leere und Ja/Nein-Umfragen zu GUESS - ein Fehlklick verliert so nichts.
+ */
+function convertForGolf<T extends EditorQuestion & { preview: string | null }>(q: T, golf: boolean): T {
+  if (isBlank(q)) return { ...q, ...emptyQuestion(golf) }
+  const labels = q.answers.map(a => a.label.trim()).filter(Boolean)
+  const yesNo = q.kind === 'CHOICE' && labels.join('|') === YES_NO.join('|') && !q.answers.some(a => a.correct)
+  if (golf && yesNo) return { ...q, kind: 'GUESS', answers: emptyQuestion().answers }
+  if (!golf && q.kind === 'GUESS') return { ...q, kind: 'CHOICE', answers: YES_NO.map(label => ({ label, correct: false })) }
+  return q
 }
 
 /** Noch nichts eingetragen - macht beim Übernehmen fertiger Fragen Platz. */
@@ -80,15 +96,21 @@ async function shrinkImage(file: File): Promise<File> {
  * Fragen einer Live-Runde bearbeiten: Text, Art, Zeitlimit, je nach Art Antworten (mit richtigen),
  * richtige Freitext-Antworten oder Schätzwert, optional ein Bild (auch zum Aufdecken). Die Felder heißen q<i>_… (gelesen von parseQuestions in
  * app/live-actions.ts) und werden nach jedem Verschieben/Löschen neu durchnummeriert. Darüber: Fragen aus Text oder von
- * der KI übernehmen (question-tools.tsx, dort auch `ai`).
+ * der KI übernehmen (question-tools.tsx, dort auch `ai`). In Minigolf-Runden (`golf`) gibt es GUESS, dafür keine
+ * richtigen Lösungen und keine Werkzeuge für Quizfragen.
  */
-export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuestion[]; ai: boolean | null }) {
+export default function QuestionsEditor({ initial, ai, golf }: { initial?: EditorQuestion[]; ai: boolean | null; golf: boolean }) {
   // Stabile Schlüssel, damit React beim Verschieben die richtigen Felder (auch die Dateiauswahl) behält.
-  const [questions, setQuestions] = useState(() => (initial?.length ? initial : [emptyQuestion()]).map((q, i) => ({ ...q, key: i, preview: null as string | null })))
+  const [questions, setQuestions] = useState(() => (initial?.length ? initial : [emptyQuestion(golf)]).map((q, i) => ({ ...q, key: i, preview: null as string | null })))
   const nextKey = useRef(questions.length)
   // Stand für addQuestions: Der KI-Vorschlag kommt erst Sekunden nach dem Klick, bis dahin kann weitergetippt worden sein.
   const latest = useRef(questions)
   useEffect(() => { latest.current = questions }, [questions])
+  const [shownGolf, setShownGolf] = useState(golf)
+  if (shownGolf !== golf) {
+    setShownGolf(golf)
+    setQuestions(qs => qs.map(q => convertForGolf(q, golf)))
+  }
 
   /** Fertige Fragen anhängen (leere weichen), höchstens bis MAX_QUESTIONS. Gibt zurück, wie viele gepasst haben. */
   const addQuestions = (incoming: ImportedQuestion[]): number => {
@@ -127,7 +149,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
 
   return (
     <div className="space-y-4">
-      <QuestionTools onAdd={addQuestions} ai={ai} />
+      {!golf && <QuestionTools onAdd={addQuestions} ai={ai} />}
       {questions.map((q, i) => {
         const hasAnswers = q.kind === 'CHOICE' || q.kind === 'MULTI' || q.kind === 'RANKING'
         const ranking = q.kind === 'RANKING'
@@ -150,7 +172,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
               <input
                 id={`q${i}_text`} name={`q${i}_text`} required maxLength={200} value={q.text}
                 onChange={e => update(i, () => ({ text: e.target.value }))}
-                placeholder="z.B. Wie viele Beine hat eine Spinne?"
+                placeholder={q.kind === 'GUESS' ? 'z.B. Wer ist schon mal schwarzgefahren?' : 'z.B. Wie viele Beine hat eine Spinne?'}
                 className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 p-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900"
               />
             </div>
@@ -162,7 +184,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                   onChange={e => update(i, () => ({ kind: e.target.value as LiveQuestionKind }))}
                   className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 p-1.5 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900"
                 >
-                  {KINDS.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+                  {KINDS.filter(k => golf || k.kind !== 'GUESS').map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}
                 </select>
               </span>
               <span className="flex items-center gap-2">
@@ -177,7 +199,11 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                 </select>
               </span>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{KINDS.find(k => k.kind === q.kind)!.hint}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {golf && q.kind !== 'GUESS'
+                ? 'In einer Minigolf-Runde eine Umfrage ohne Punkte - gewertet wird nur "Ja/Nein mit Schätzung".'
+                : KINDS.find(k => k.kind === q.kind)!.hint}
+            </p>
 
             {hasAnswers && (
               <>
@@ -209,7 +235,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                           ))}
                         </span>
                       )}
-                      <label className={`${ranking ? 'hidden' : 'flex'} items-center gap-1 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap cursor-pointer`}>
+                      <label className={`${ranking || golf ? 'hidden' : 'flex'} items-center gap-1 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap cursor-pointer`}>
                         <input
                           type="checkbox" name={`q${i}_c${j}`} checked={a.correct}
                           onChange={e => update(i, prev => ({ answers: prev.answers.map((x, k) => (k === j ? { ...x, correct: e.target.checked } : x)) }))}
@@ -237,7 +263,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                     + Antwort hinzufügen
                   </button>
                 )}
-                {ranking && (
+                {ranking && !golf && (
                   <label className="flex items-center gap-2 text-sm cursor-pointer">
                     <input
                       type="checkbox" name={`q${i}_order`} checked={!!q.orderQuiz}
@@ -247,7 +273,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                     Diese Reihenfolge ist die richtige (Quiz)
                   </label>
                 )}
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                {!golf && <p className="text-xs text-gray-500 dark:text-gray-400">
                   {ranking
                     ? q.orderQuiz
                       ? 'Quizfrage, z.B. "Sortiere nach Erscheinungsjahr, das älteste zuerst": Trag die Antworten in der richtigen Reihenfolge ein (↑/↓ zum Verschieben), die Handys zeigen sie gemischt. Punkte nur für genau die richtige Reihenfolge - je schneller, desto mehr.'
@@ -259,11 +285,11 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                       : q.kind === 'MULTI'
                         ? 'Quizfrage: Punkte nur, wer genau alle markierten Antworten wählt - je schneller, desto mehr.'
                         : 'Quizfrage: Wer richtig antwortet, bekommt Punkte - je schneller, desto mehr.'}
-                </p>
+                </p>}
               </>
             )}
 
-            {q.kind === 'TEXT' && (
+            {q.kind === 'TEXT' && !golf && (
               <div className="space-y-2">
                 <ul className="space-y-2">
                   {q.answers.map((a, j) => (
@@ -304,6 +330,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
 
             {q.kind === 'ESTIMATE' && (
               <div className="grid gap-2 sm:grid-cols-3 text-sm">
+                {!golf && <>
                 <label className="space-y-1">
                   <span className="block">Richtiger Wert (optional)</span>
                   <input
@@ -318,6 +345,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                     aria-label={`Frage ${i + 1}, Toleranz`} placeholder="Standard: 10 %" className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 p-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900"
                   />
                 </label>
+                </>}
                 <label className="space-y-1">
                   <span className="block">Einheit (optional)</span>
                   <input
@@ -326,7 +354,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
                   />
                 </label>
                 <p className="sm:col-span-3 text-xs text-gray-500 dark:text-gray-400">
-                  {q.target.trim()
+                  {!golf && q.target.trim()
                     ? 'Quizfrage: genau getroffen 1000 Punkte, am Rand der Toleranz 500, außerhalb keine.'
                     : 'Ohne richtigen Wert eine reine Umfrage: Die Leinwand zeigt Median, Durchschnitt und die Verteilung.'}
                 </p>
@@ -385,7 +413,7 @@ export default function QuestionsEditor({ initial, ai }: { initial?: EditorQuest
           type="button"
           onClick={() => {
             const key = nextKey.current++
-            setQuestions(qs => [...qs, { ...emptyQuestion(), key, preview: null }])
+            setQuestions(qs => [...qs, { ...emptyQuestion(golf), key, preview: null }])
           }}
           className="text-sm font-medium text-blue-700 dark:text-blue-300 hover:underline"
         >

@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25; Live-Runden als Minigolf, 2026-12-29). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -92,6 +92,14 @@ export default function DatenschutzPage() {
             freiwillige Angabe, wer mitspielt. Ein Konto brauchst du nicht. Bei einer Wortwolke erscheint dein
             Begriff, bei einer Freitext-Frage nach der Auflösung deine Antwort ohne Namen auf der Leinwand; die
             Verwaltung kann einzelne Begriffe und Antworten ausblenden.
+          </p>
+          <p className="mt-2">
+            In einer <strong>Minigolf-Runde</strong> (&quot;Wer hat schon mal …?&quot;) antwortest du mit Ja oder Nein und
+            schätzt, wie viele Ja sagen. Dein Ja oder Nein speichern wir nicht bei dir, sondern zählen nur die Ja-Stimmen
+            der ganzen Runde. Diese Zahl erscheint erst nach der Auflösung und nur ab 3 Antworten - auch für die
+            Verwaltung. Antworten alle gleich, ist damit allerdings auch deine Antwort bekannt. Mit deinem Spitznamen
+            gespeichert werden deine Schätzung und die Antwortzeit; auf der Leinwand stehen alle Schätzungen ohne Namen,
+            die Punkte mit.
           </p>
           <p className="mt-2">
             <strong>Fragebögen:</strong> Füllst du einen Fragebogen aus, speichern wir deine Antworten (gewählte

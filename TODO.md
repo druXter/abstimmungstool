@@ -177,6 +177,9 @@ Leinwand Frage für Frage vorführt, während alle auf dem Handy antworten.
 - [x] Nutzerwunsch (2026-12-20): Frageart Rangfolge (`RANKING`): alle Antworten der Reihe nach antippen, gemeinsame
       Rangfolge nach Borda auf der Leinwand; als Quiz genau die richtige Reihenfolge (Handys zeigen gemischt).
       Tests: `tests/e2e/live-ranking.spec.ts`.
+- [x] Nutzerwunsch (2026-12-29): Minigolf ("Wer hat schon mal …?", `LiveSession.golf`, Frageart `GUESS`): anonym Ja oder
+      Nein, dazu schätzen, wie viele Ja sagen; Abstand = Punkte, die wenigsten gewinnen. Das Ja/Nein ist nur ein Zähler.
+      Tests: `tests/e2e/live-golf.spec.ts`, `tests/unit/live-golf.test.ts`.
 
 ---
 

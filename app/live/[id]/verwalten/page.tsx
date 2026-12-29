@@ -9,7 +9,7 @@ import QrCode from '../../../ui/qr-code'
 import { buttonClass, Card, inputClass, Stat, CopyableField, ConfirmForm, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
 import { ANSWER_STYLES, AnswerShape } from '../../shapes'
-import { EstimateSummary, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
+import { EstimateSummary, points, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,7 +71,7 @@ export default async function ManageLivePage({
         {fehler === 'gespielt' && <Notice tone="warning">Es wurde schon geantwortet - Fragen lassen sich erst nach &quot;Neu starten&quot; wieder ändern.</Notice>}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Fragen" value={questions.length} hint={hasQuiz ? 'Quiz mit Punkten' : 'ohne Punkte'} />
+          <Stat label="Fragen" value={questions.length} hint={!hasQuiz ? 'ohne Punkte' : session.golf ? 'Minigolf: wenigste Punkte gewinnen' : 'Quiz mit Punkten'} />
           <Stat label={session.teamMode ? 'Teams' : 'Teilnehmende'} value={session._count.players} testId="stat-players" />
           <Stat label="Antworten" value={questions.reduce((sum, q) => sum + q.responses.length, 0)} />
           <Stat label="PIN" value={session.pin ? <span className="tabular-nums">{session.pin.replace(/(\d{3})(\d{3})/, '$1 $2')}</span> : '–'} hint={session.pin ? undefined : 'Runde beendet'} />
@@ -124,7 +124,7 @@ export default async function ManageLivePage({
               {standings.map(row => (
                 <li key={row.playerId} className="py-1.5 flex justify-between gap-3">
                   <span>{row.rank}. {row.nickname}{row.members && <span className="text-gray-500 dark:text-gray-400"> · {row.members}</span>}</span>
-                  <span className="tabular-nums text-gray-600 dark:text-gray-400">{row.score} Punkte</span>
+                  <span className="tabular-nums text-gray-600 dark:text-gray-400">{points(row.score)}</span>
                 </li>
               ))}
             </ol>
@@ -143,7 +143,7 @@ export default async function ManageLivePage({
                 <h3 className="font-medium">
                   {i + 1}. {q.text}
                   <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {LIVE_KIND_LABELS[q.kind]} · {q.timeLimit ? `${q.timeLimit} s` : 'ohne Zeitlimit'}{q.quiz ? ' · Quiz' : ''}{played ? ` · ${total} Antwort${total === 1 ? '' : 'en'}` : ''}
+                    {LIVE_KIND_LABELS[q.kind]} · {q.timeLimit ? `${q.timeLimit} s` : 'ohne Zeitlimit'}{q.quiz && q.kind !== 'GUESS' ? ' · Quiz' : ''}{played ? ` · ${total} Antwort${total === 1 ? '' : 'en'}` : ''}
                   </span>
                 </h3>
                 <QuestionImage imageId={q.imageId} className="max-h-32" />
@@ -186,6 +186,16 @@ export default async function ManageLivePage({
                   <p className="text-sm text-gray-700 dark:text-gray-300">
                     {q.target !== null && <><span className="font-semibold text-green-800 dark:text-green-200">Richtig: {formatNumber(q.target)}{q.unit ? ` ${q.unit}` : ''}</span>{played && ' · '}</>}
                     {played && <EstimateSummary stats={q.estimate} unit={q.unit} />}
+                  </p>
+                )}
+
+                {q.kind === 'GUESS' && total > 0 && (
+                  <p className="text-sm text-gray-700 dark:text-gray-300">
+                    {!q.guess
+                      ? 'Läuft gerade: Das Ergebnis steht erst nach der Auflösung hier, damit alle anonym bleiben.'
+                      : q.guess.yes === null
+                        ? 'Zu wenige Antworten (mindestens 3): kein Ergebnis, damit alle anonym bleiben. Die Frage zählt nicht.'
+                        : <><span className="font-semibold text-green-800 dark:text-green-200">{q.guess.yes} von {total} sagen Ja</span> · <EstimateSummary stats={q.estimate} unit={null} /></>}
                   </p>
                 )}
 

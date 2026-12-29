@@ -9,7 +9,7 @@ import { useCountdown, useLiveView } from '../../use-live-view'
 import { useLiveSound } from '../../sound'
 import { ANSWER_STYLES, AnswerShape } from '../../shapes'
 import QrCode from '../../../ui/qr-code'
-import { EstimateLine, EstimateSummary, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
+import { EstimateLine, EstimateSummary, points, QuestionImage, RankingList, TextAnswerList, WordCloud } from '../../displays'
 import RevealImage from '../../reveal-image'
 
 /**
@@ -112,6 +112,12 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
               <p className="text-xl text-gray-300">Mitmachen auf <span className="font-semibold text-white">{joinUrl.replace(/^https?:\/\//, '')}</span> mit der PIN</p>
               <p className="text-7xl md:text-9xl font-black tracking-widest" aria-label="PIN">{view.pin?.replace(/(\d{3})(\d{3})/, '$1 $2') ?? '…'}</p>
               {view.teamMode && <p className="text-xl text-gray-300">Ein Handy pro Team - gebt dort euren <span className="font-semibold text-white">Teamnamen</span> ein.</p>}
+              {view.golf && (
+                <p className="text-xl text-gray-300">
+                  Minigolf: Jede Stelle daneben ist ein Punkt, die <span className="font-semibold text-white">wenigsten Punkte</span> gewinnen.
+                  {view.playerCount < 3 && ' Ab 3 Teilnehmenden.'}
+                </p>
+              )}
               {view.joinLocked && <p className="text-amber-300 font-semibold">Beitritt ist gesperrt.</p>}
             </div>
             {view.pin && (
@@ -194,6 +200,22 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
                 <p className="text-xl text-center text-gray-200"><EstimateSummary stats={q.estimate?.stats ?? null} unit={q.unit} /></p>
               </div>
             ))}
+            {q.kind === 'GUESS' && (view.phase === 'QUESTION' ? (
+              <div className="space-y-2 text-center">
+                <p className="text-3xl font-semibold">Ja oder Nein? Und wie viele von euch sagen Ja?</p>
+                <p className="text-lg text-gray-300">Dein Ja oder Nein bleibt anonym - gespeichert wird nur, wie viele Ja sagen.</p>
+              </div>
+            ) : !q.guess || q.guess.yes === null ? (
+              <p className="text-2xl text-center">Zu wenige Antworten: Damit alle anonym bleiben, gibt es erst ab 3 ein Ergebnis. Die Frage zählt nicht.</p>
+            ) : (
+              <div className="space-y-6">
+                <p className="text-5xl md:text-7xl font-black text-center text-green-300">{q.guess.yes} von {q.answeredCount} sagen Ja</p>
+                <EstimateLine values={q.guess.values ?? []} target={q.guess.yes} unit={null} />
+                <p className="text-xl text-center text-gray-200">
+                  {q.guess.exact === 0 ? 'Niemand hat es genau getroffen' : `${q.guess.exact}× genau getroffen`} · <EstimateSummary stats={q.guess.stats} unit={null} />
+                </p>
+              </div>
+            ))}
             {q.kind === 'TEXT' && (view.phase === 'QUESTION' ? (
               <p className="text-3xl text-center font-semibold">Tippt eure Antwort auf dem Handy ein!</p>
             ) : (
@@ -245,6 +267,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
         {view.phase === 'LEADERBOARD' && (
           <div className="max-w-2xl w-full mx-auto space-y-4">
             <h1 className="text-4xl font-bold text-center">Rangliste</h1>
+            {view.golf && <p className="text-lg text-center text-gray-300">Die wenigsten Punkte gewinnen.</p>}
             <Ranking rows={view.leaderboard ?? []} />
           </div>
         )}
@@ -252,6 +275,7 @@ export default function Presenter({ sessionId, initial, joinUrl, screenKey }: { 
         {view.phase === 'FINISHED' && (
           <div className="max-w-3xl w-full mx-auto space-y-6 text-center">
             <h1 className="text-4xl font-bold">{view.hasQuiz ? 'Siegertreppchen' : 'Danke fürs Mitmachen!'}</h1>
+            {view.hasQuiz && view.golf && <p className="text-lg text-gray-300">Die wenigsten Punkte gewinnen.</p>}
             {view.hasQuiz && <Podium rows={view.leaderboard ?? []} />}
             {view.hasQuiz && (view.leaderboard?.length ?? 0) > 3 && <Ranking rows={(view.leaderboard ?? []).slice(3)} />}
             {!screen && <p className="text-gray-300">
@@ -367,7 +391,7 @@ function Podium({ rows }: { rows: NonNullable<LiveView['leaderboard']> }) {
           <div key={row.playerId} className="w-40 text-center">
             <p className="font-bold text-xl truncate">{row.nickname}</p>
             {row.members && <p className="text-sm text-gray-300 line-clamp-2 break-words">{row.members}</p>}
-            <p className="text-gray-300 tabular-nums">{row.score} Punkte</p>
+            <p className="text-gray-300 tabular-nums">{points(row.score)}</p>
             <div className={`${heights[i]} mt-2 rounded-t-lg bg-purple-700 grid place-items-center text-5xl font-black`}>{row.rank}</div>
           </div>
         ) : (

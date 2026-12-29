@@ -3,8 +3,7 @@ import { aiConfigured } from 'suite-kit'
 import { requireUser } from '../../lib/auth'
 import { canCreatePolls } from '../../lib/permissions'
 import { createLive } from '../../live-actions'
-import QuestionsEditor from '../questions-editor'
-import TeamModeField from '../team-mode-field'
+import RoundEditor from '../round-editor'
 import { Card, inputClass, labelClass, Main, PageHeader, SubmitButton, Notice } from '../../ui/kit'
 
 export const dynamic = 'force-dynamic'
@@ -32,9 +31,8 @@ export default async function NewLivePage({ searchParams }: { searchParams: Prom
               <label htmlFor="live-title" className={labelClass}>Titel</label>
               <input id="live-title" name="title" required maxLength={200} placeholder="z.B. Vereinsquiz Sommerfest" className={inputClass} />
             </div>
-            <TeamModeField />
           </Card>
-          <QuestionsEditor ai={aiConfigured()} />
+          <RoundEditor ai={aiConfigured()} />
           <div className="flex justify-end">
             <SubmitButton inline>Live-Runde anlegen</SubmitButton>
           </div>

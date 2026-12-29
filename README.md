@@ -78,7 +78,7 @@ anlegt und verwaltet (siehe "Konten" unten).
 * **Live-Runden wie bei Kahoot** - siehe "Live-Runden" unten: mehrere Fragen, die die Verwaltung
   Frage für Frage auf einer Leinwand vorführt; alle antworten gleichzeitig auf dem Handy (PIN +
   Spitzname, kein Konto), optional als Quiz mit Punkten, Rangliste und Siegertreppchen, mit Musik und Tönen oder in
-  Teams (ein Handy pro Team). Fragen lassen sich aus Text übernehmen oder von einer KI vorschlagen, Runden duplizieren.
+  Teams (ein Handy pro Team) oder als Minigolf ("Wer hat schon mal …?": anonym Ja oder Nein und schätzen, wie viele Ja sagen). Fragen lassen sich aus Text übernehmen oder von einer KI vorschlagen, Runden duplizieren.
 * **Fragebögen** - siehe "Fragebögen" unten: mehrere Fragen mit Einfach-/Mehrfachauswahl, Freitext und
   linearer Skala zum Ausfüllen ohne Konto, anonym oder einmal pro Gerät, per Link oder **eingebettet per
   iFrame** in andere Apps (z.B. Feedback in der Campus-App). Optional fasst eine KI (OpenAI) die Freitext-Antworten
@@ -592,7 +592,7 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
 * **Anlegen** (`/live/neu`, Creator/Admin, auch über "Meine Abstimmungen"): Titel, bis 50 Fragen mit
   Zeitlimit (5-240 s oder ohne) und optional einem Bild. Bearbeiten nur, solange niemand geantwortet hat.
 * **Duplizieren** (Verwaltungsseite, "Weitere Aktionen"; `copyLive`): neue Runde mit denselben Fragen, eigenen Kopien
-  der Bilder, Team-Modus und neuer PIN, ohne Teilnehmende, Antworten, Freigaben und Bildschirm-Link - danach geht es
+  der Bilder, Team-Modus bzw. Minigolf und neuer PIN, ohne Teilnehmende, Antworten, Freigaben und Bildschirm-Link - danach geht es
   gleich in den Editor. Auch für Konten mit Freigabe, die Kopie gehört dem Konto, das dupliziert (nicht für Moderatoren).
 * **Fragen aus Text** (Editor, `app/lib/live-import.ts`, läuft im Browser): eine Frage pro Zeile
   ("Frage / richtige Antwort / falsche Antworten", auch mit `|`, `;` oder Tab aus einer Tabelle) oder Blöcke wie aus einer
@@ -609,6 +609,18 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
   Treppchen, auf der Verwaltungsseite und im CSV. Gewertet wird wie sonst. Link und QR-Code tragen `&team=1`, damit die
   Beitrittsseite "Teamname" sagt - aus der PIN allein leitet sie das nicht ab, sonst ließen sich dort ohne Drosselung
   gültige PINs erkennen.
+* **Minigolf** (`LiveSession.golf`, "Wer hat schon mal …?"): Alle antworten **anonym** mit Ja oder Nein und schätzen, wie
+  viele Ja sagen (sich selbst mitgezählt). Jede Stelle daneben ist ein Punkt, die wenigsten Punkte gewinnen.
+  * Gewertet wird nur die Frageart `GUESS`, die es nur hier gibt; andere Fragen sind Umfragen ohne Lösung (Editor und
+    `parseQuestions`), weil sich Abweichungen und Quizpunkte bis 1000 nicht mischen lassen. Nicht zusammen mit dem Team-Modus.
+  * Ohne Antwort und für Fragen vor dem eigenen Beitritt gibt es die schlechteste Abweichung der Frage + 1 - sonst gewänne,
+    wer nicht mitspielt. Die Punkte rechnet `standings` beim Anzeigen aus (`guessResult`), `LiveResponse.points` bleibt 0.
+  * **Anonymität:** Das Ja oder Nein erhöht nur einen Zähler (`LiveQuestion.yesCount`) und steht nirgends bei der Person;
+    an der Antwort hängt nur die Schätzung. Bis zur Auflösung zeigt keine Ansicht die Ja-Zahl, auch Verwaltungsseite und
+    CSV nicht (`isSettled`), denn am Hochzählen ließe sich ablesen, wer Ja gesagt hat. Unter 3 Antworten
+    (`GUESS_MIN_ANSWERS`) gibt es kein Ergebnis und keine Punkte.
+  * **Grenze:** Sagen alle dasselbe, ist die Antwort aller bekannt. Die einzelnen Schätzungen mit Spitznamen sieht nur die
+    Verwaltung; eine Schätzung von 0 legt ein eigenes Nein nahe.
 * **Fragearten** (`LiveQuestion.kind`):
 
   | Art | Handy | Quiz, wenn … | Punkte |
@@ -619,6 +631,7 @@ Die Verwaltung zeigt die Fragen im Raum auf einer Leinwand, alle antworten gleic
   | `ESTIMATE` Schätzfrage | Zahl (Komma oder Punkt), optional Einheit | ein richtiger Wert eingetragen | nach Nähe: genau 1000, am Rand der Toleranz 500, außerhalb 0 (`estimatePoints`; Toleranz Standard 10 %) |
   | `WORDCLOUD` Wortwolke | ein Begriff (höchstens 40 Zeichen) | nie | keine |
   | `TEXT` Freitext | Antwort eintippen (höchstens 100 Zeichen) | mindestens eine richtige Antwort eingetragen (weitere Schreibweisen möglich) | wie `CHOICE`, wenn die Antwort passt (`textMatches`) |
+  | `GUESS` Ja/Nein mit Schätzung | Ja oder Nein und eine Zahl von 0 bis zur Zahl der Teilnehmenden | immer, nur in Minigolf-Runden | Abstand zur Zahl der Ja-Stimmen, wenige sind gut |
 
   Ohne richtige Lösung ist eine Frage eine Umfrage. Die **Rangfolge** wertet nach Borda wie die Rangfolge bei
   Abstimmungen (`rankingResult`): Platz 1 von n Antworten bringt n − 1 Punkte, Platz 2 n − 2 usw.; die Leinwand zeigt
@@ -1155,7 +1168,7 @@ Auto-Schließen und Quorum (`comfort.spec.ts`) und die Terminabstimmung samt Üb
 (`final-date.spec.ts`; rsvp-app spielt dort `tests/e2e/rsvp-server.ts`, Port 2642) und die Live-Runden
 (`live.spec.ts`: Leinwand und mehrere Handys als eigene Browser-Kontexte im Gleichtakt, Punkte,
 Zeitablauf, Entfernen, Berechtigungen; `live-extras.spec.ts`: Mehrfachauswahl, Schätzfrage, Wortwolke,
-Teilen, CSV-Export, Bilder; `live-tools.spec.ts`: Duplizieren, Fragen aus Text und von der KI, Ton, Team-Modus), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
+Teilen, CSV-Export, Bilder; `live-tools.spec.ts`: Duplizieren, Fragen aus Text und von der KI, Ton, Team-Modus; `live-golf.spec.ts`: Minigolf samt Anonymität), die Fragebögen (`survey.spec.ts`: Anlegen, anonym und einmal pro Gerät ausfüllen,
 Pflicht und Höchstzahl, Raster am Handy und am Desktop, Auswertung und CSV, Sperre der Fragen, Header und Einbetten in andere Websites - die
 einbettenden Seiten liefern kleine Server auf `localhost:3697-3699` aus) und die Oberfläche der Verwaltung (`admin-ui.spec.ts`: Vorlagen beim Anlegen, Übersicht,
 Reiter samt Token bei Alt-Abstimmungen, Einstellungen, Freigaben, Konto-Menü). Mails fängt ein kleiner

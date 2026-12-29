@@ -17,15 +17,17 @@ export const MAX_QUESTION_LENGTH = 200
 export const MAX_ANSWER_LENGTH = 100
 /** Wortwolke: so lang darf ein Beitrag sein. */
 export const MAX_WORD_LENGTH = 40
-export const LIVE_QUESTION_KINDS: readonly LiveQuestionKind[] = ['CHOICE', 'MULTI', 'RANKING', 'ESTIMATE', 'WORDCLOUD', 'TEXT']
+export const LIVE_QUESTION_KINDS: readonly LiveQuestionKind[] = ['CHOICE', 'MULTI', 'RANKING', 'ESTIMATE', 'WORDCLOUD', 'TEXT', 'GUESS']
 /** Namen der Fragearten für Verwaltungsseite und CSV-Export. */
 export const LIVE_KIND_LABELS: Record<LiveQuestionKind, string> = {
-  CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', RANKING: 'Rangfolge', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext'
+  CHOICE: 'Auswahl', MULTI: 'Mehrfachauswahl', RANKING: 'Rangfolge', ESTIMATE: 'Schätzfrage', WORDCLOUD: 'Wortwolke', TEXT: 'Freitext', GUESS: 'Ja/Nein mit Schätzung'
 }
 export const MAX_NICKNAME_LENGTH = 24
 /** Team-Modus: "Wer spielt mit?" */
 export const MAX_MEMBERS_LENGTH = 120
 export const MAX_PLAYERS = 500
+/** Ja/Nein mit Schätzung: Unter so vielen Antworten kein Ergebnis und keine Wertung - sonst wäre klar, wer was gesagt hat. */
+export const GUESS_MIN_ANSWERS = 3
 /** Auswahl beim Anlegen, in Sekunden. 0 = ohne Zeitlimit. */
 export const TIME_LIMITS = [5, 10, 20, 30, 60, 90, 120, 240] as const
 export const DEFAULT_TIME_LIMIT = 20
@@ -60,9 +62,10 @@ export function screenKeyMatches(stored: string | null, given: unknown): boolean
 /** Was eine Frage für die Auswertung braucht. */
 export type QuestionLike = { kind: LiveQuestionKind; target: number | null; answers: { isCorrect: boolean }[] }
 
-/** Quizfrage = es gibt eine richtige Lösung und damit Punkte (Wortwolken nie; Freitext mit eingetragener Antwort). */
+/** Quizfrage = es gibt eine richtige Lösung und damit Punkte (Wortwolken nie; Freitext mit eingetragener Antwort; GUESS immer, nach Minigolf). */
 export function isQuiz(q: QuestionLike): boolean {
   if (q.kind === 'WORDCLOUD') return false
+  if (q.kind === 'GUESS') return true
   if (q.kind === 'ESTIMATE') return q.target !== null
   if (q.kind === 'RANKING') return q.answers.length > 0 && q.answers.every(a => a.isCorrect)
   return q.answers.some(a => a.isCorrect)
@@ -366,20 +369,75 @@ export async function controlLive(sessionId: string, op: LiveControl, version: n
 }
 
 // ---------------------------------------------------------------------------------------
+// Minigolf: Ja/Nein mit Schätzung (GUESS)
+
+type GuessQuestion = { position: number; yesCount: number }
+type GuessResponse = { playerId: string; numberValue: number | null }
+type SessionState = { phase: LivePhase; currentIndex: number }
+
+/**
+ * Ob eine Frage gestellt und aufgelöst ist. Vorher darf niemand die Ja-Zahl sehen, auch die Verwaltung nicht: Wer sie
+ * beim Eintreffen der Antworten beobachtet, wüsste, wer gerade Ja gesagt hat.
+ */
+export function isSettled(question: { position: number }, session: SessionState): boolean {
+  return question.position < session.currentIndex || (question.position === session.currentIndex && session.phase !== 'QUESTION')
+}
+
+export type GuessResult = {
+  /** Ja-Stimmen, null = zu wenige Antworten (GUESS_MIN_ANSWERS): kein Ergebnis, keine Punkte. */
+  yes: number | null
+  answered: number
+  /** Punkte je Person: so weit lag die Schätzung daneben. */
+  points: Map<string, number>
+  /** Punkte ohne Antwort (auch für später Dazugekommene): schlechteste Schätzung + 1, damit Nichtstun nie gewinnt. */
+  missed: number
+}
+
+/** Auswertung einer Frage "Ja/Nein mit Schätzung" - die EINZIGE Stelle, die yesCount herausgibt. Vor der Auflösung null. */
+export function guessResult(question: GuessQuestion, responses: GuessResponse[], session: SessionState): GuessResult | null {
+  if (!isSettled(question, session)) return null
+  const answered = responses.length
+  if (answered < GUESS_MIN_ANSWERS) return { yes: null, answered, points: new Map(), missed: 0 }
+  const points = new Map(responses.map(r => [r.playerId, Math.abs((r.numberValue ?? 0) - question.yesCount)]))
+  return { yes: question.yesCount, answered, points, missed: Math.max(...points.values()) + 1 }
+}
+
+/** Punkte einer Person für eine Frage, null = Frage nicht gewertet. */
+export function guessPoints(result: GuessResult | null, playerId: string): number | null {
+  if (!result || result.yes === null) return null
+  return result.points.get(playerId) ?? result.missed
+}
+
+/** Minigolf-Punktestand je Person über alle aufgelösten Fragen. */
+async function golfScores(sessionId: string, playerIds: string[]): Promise<Map<string, number>> {
+  const session = await prisma.liveSession.findUnique({
+    where: { id: sessionId },
+    select: {
+      phase: true, currentIndex: true,
+      questions: { where: { kind: 'GUESS' }, select: { position: true, yesCount: true, responses: { select: { playerId: true, numberValue: true } } } }
+    }
+  })
+  const results = session?.questions.map(q => guessResult(q, q.responses, session)) ?? []
+  return new Map(playerIds.map(id => [id, results.reduce((sum, r) => sum + (guessPoints(r, id) ?? 0), 0)]))
+}
+
+// ---------------------------------------------------------------------------------------
 // Punktestand
 
 export type Standing = { playerId: string; nickname: string; members: string | null; score: number; rank: number }
 
-/** Alle Teilnehmenden nach Punkten, gleiche Punkte = gleicher Platz (1, 1, 3). */
-export async function standings(sessionId: string): Promise<Standing[]> {
+/** Alle Teilnehmenden nach Punkten, gleiche Punkte = gleicher Platz (1, 1, 3). `golf`: die wenigsten Punkte vorn. */
+export async function standings(sessionId: string, golf: boolean): Promise<Standing[]> {
   const [players, sums] = await Promise.all([
     prisma.livePlayer.findMany({ where: { sessionId }, select: { id: true, nickname: true, members: true }, orderBy: { createdAt: 'asc' } }),
-    prisma.liveResponse.groupBy({ by: ['playerId'], where: { player: { sessionId } }, _sum: { points: true } })
+    golf ? [] : prisma.liveResponse.groupBy({ by: ['playerId'], where: { player: { sessionId } }, _sum: { points: true } })
   ])
-  const score = new Map(sums.map(s => [s.playerId, s._sum.points ?? 0]))
+  const score = golf
+    ? await golfScores(sessionId, players.map(p => p.id))
+    : new Map(sums.map(s => [s.playerId, s._sum.points ?? 0]))
   const sorted = players
     .map(p => ({ playerId: p.id, nickname: p.nickname, members: p.members, score: score.get(p.id) ?? 0 }))
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => (golf ? a.score - b.score : b.score - a.score))
   return sorted.map(row => ({ ...row, rank: sorted.findIndex(other => other.score === row.score) + 1 }))
 }
 
@@ -493,6 +551,8 @@ export function describeResponse(
   switch (q.kind) {
     case 'ESTIMATE':
       return r.numberValue === null ? '' : `${formatNumber(r.numberValue)}${q.unit ? ` ${q.unit}` : ''}`
+    case 'GUESS':
+      return r.numberValue === null ? '' : `Schätzung: ${formatNumber(r.numberValue)}`
     case 'WORDCLOUD':
     case 'TEXT':
       return r.text ?? ''
@@ -510,12 +570,13 @@ export function describeResponse(
  * (mehrere markierte = jede zählt), MULTI: genau die richtige Kombination, ESTIMATE: in der Toleranz,
  * TEXT: passt zu einer der eingetragenen Antworten (textMatches), es sei denn, die Verwaltung hat anders gewertet,
  * RANKING: genau die Reihenfolge der Positionen (wie bei Kahoot "Puzzle" - fast richtig zählt nicht).
+ * GUESS kennt kein Richtig oder Falsch, nur Abstand (guessResult).
  */
 export function isCorrectResponse(
   q: { kind: LiveQuestionKind; target: number | null; tolerance: number | null; answers: { id: string; label: string; isCorrect: boolean; position: number }[] },
   r: Pick<ResponseLike, 'answerId' | 'choices' | 'numberValue' | 'text' | 'judgedCorrect'>
 ): boolean {
-  if (!isQuiz(q)) return false
+  if (!isQuiz(q) || q.kind === 'GUESS') return false
   if (q.kind === 'TEXT' && r.judgedCorrect !== null) return r.judgedCorrect
   if (q.kind === 'ESTIMATE') return r.numberValue !== null && estimatePoints(r.numberValue, q.target!, q.tolerance) > 0
   if (q.kind === 'TEXT') return r.text !== null && textMatches(r.text, q.answers.filter(a => a.isCorrect).map(a => a.label))
@@ -575,6 +636,8 @@ export type LiveView = {
   joinLocked: boolean
   /** Ein Handy pro Team (LiveSession.teamMode): nur andere Beschriftungen und "Wer spielt mit?". */
   teamMode: boolean
+  /** Wertung Minigolf (LiveSession.golf): die wenigsten Punkte gewinnen. */
+  golf: boolean
   questionCount: number
   /** Nummer der aktuellen Frage (0-basiert), -1 in der Lobby. */
   index: number
@@ -614,6 +677,11 @@ export type LiveView = {
      * (Antwort-IDs) und wie viele sie genau getroffen haben.
      */
     ranking?: { rows: RankingRow[]; solution: string[] | null; correctCount: number }
+    /**
+     * Nur GUESS, ab der Auflösung: Ja-Stimmen (null = zu wenige Antworten, dann auch sonst nichts), Kennzahlen der
+     * Schätzungen und für die Leinwand alle Werte, der Größe nach (nicht in der Reihenfolge der Abgabe).
+     */
+    guess?: { yes: number | null; exact: number; stats: EstimateStats | null; values?: number[] }
   }
   /** Nur Leinwand: alle Teilnehmenden (Lobby, zum Entfernen). */
   players?: { id: string; nickname: string; members: string | null }[]
@@ -666,12 +734,13 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
           select: { playerId: true, answerId: true, choices: true, numberValue: true, text: true, textKey: true, hidden: true, judgedCorrect: true, points: true }
         })
       : [],
-    needsStandings ? standings(sessionId) : Promise.resolve([] as Standing[])
+    needsStandings ? standings(sessionId, session.golf) : Promise.resolve([] as Standing[])
   ])
   if (!host && players.length === 0) return null
 
   const counts = answerCounts(responses)
   const quizNow = current ? isQuiz(current) : false
+  const guess = current?.kind === 'GUESS' ? guessResult(current, responses, session) : null
 
   let question: LiveView['question'] = null
   if (showQuestion) {
@@ -696,6 +765,15 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
     if (current.kind === 'ESTIMATE' && revealed) {
       const values = responses.map(r => r.numberValue).filter((v): v is number => v !== null)
       question.estimate = { target: current.target, stats: estimateStats(values), ...(host ? { values: values.slice(0, 500) } : {}) }
+    }
+    if (guess) {
+      const values = guess.yes === null ? [] : responses.map(r => r.numberValue).filter((v): v is number => v !== null).sort((a, b) => a - b)
+      question.guess = {
+        yes: guess.yes,
+        exact: [...guess.points.values()].filter(p => p === 0).length,
+        stats: estimateStats(values),
+        ...(host ? { values } : {})
+      }
     }
     if (current.kind === 'WORDCLOUD' && (host || revealed)) question.words = wordCounts(responses)
     if (current.kind === 'RANKING' && revealed) {
@@ -722,6 +800,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
     pin: session.pin,
     joinLocked: session.joinLocked,
     teamMode: session.teamMode,
+    golf: session.golf,
     questionCount: session.questions.length,
     index: session.currentIndex,
     playerCount,
@@ -744,8 +823,8 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
       answered: !!response,
       answerIds: response ? chosenIds(response) : [],
       answerText: response && current ? describeResponse(current, response) : null,
-      points: revealed && response ? response.points : null,
-      correct: revealed && current && quizNow ? !!response && isCorrectResponse(current, response) : null
+      points: current?.kind === 'GUESS' ? guessPoints(guess, players[0].id) : revealed && response ? response.points : null,
+      correct: revealed && current && quizNow && current.kind !== 'GUESS' ? !!response && isCorrectResponse(current, response) : null
     }
     // Teilnehmende sehen am Ende nur das Treppchen, nicht die Liste aller anderen.
     if (session.phase === 'FINISHED') view.leaderboard = table.slice(0, 3)
@@ -759,6 +838,7 @@ export async function loadView(sessionId: string, playerId: string | null): Prom
 // Ergebnisse für Verwaltungsseite und CSV-Export
 
 export async function loadLiveResults(sessionId: string) {
+  const session = await prisma.liveSession.findUniqueOrThrow({ where: { id: sessionId }, select: { golf: true, phase: true, currentIndex: true } })
   const [questions, table] = await Promise.all([
     prisma.liveQuestion.findMany({
       where: { sessionId },
@@ -773,17 +853,20 @@ export async function loadLiveResults(sessionId: string) {
         }
       }
     }),
-    standings(sessionId)
+    standings(sessionId, session.golf)
   ])
   return {
     standings: table,
-    questions: questions.map(q => {
+    questions: questions.map(({ yesCount, ...q }) => {
       const values = q.responses.map(r => r.numberValue).filter((v): v is number => v !== null)
+      // Nur über guessResult: yesCount selbst bleibt draußen, damit keine Seite die laufende Ja-Zahl zeigen kann.
+      const guess = q.kind === 'GUESS' ? guessResult({ position: q.position, yesCount }, q.responses, session) : null
       return {
         ...q,
+        guess,
         quiz: isQuiz(q),
         counts: answerCounts(q.responses),
-        estimate: q.kind === 'ESTIMATE' ? estimateStats(values) : null,
+        estimate: q.kind === 'ESTIMATE' || (guess && guess.yes !== null) ? estimateStats(values) : null,
         words: q.kind === 'WORDCLOUD' ? wordCounts(q.responses, 1000) : [],
         ranking: q.kind === 'RANKING' ? rankingResult(q.answers, q.responses) : [],
         textAnswers: q.kind === 'TEXT' ? textGroups(q, q.responses, 1000) : []

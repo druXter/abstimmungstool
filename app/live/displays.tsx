@@ -13,6 +13,11 @@ export function formatDe(value: number): string {
   return value.toLocaleString('de-DE', { maximumFractionDigits: 2 })
 }
 
+/** "1 Punkt", "7 Punkte" - im Minigolf kommen kleine Zahlen vor. */
+export function points(score: number): string {
+  return `${score} Punkt${score === 1 ? '' : 'e'}`
+}
+
 /**
  * Wortwolke: Schriftgröße nach Häufigkeit (zwischen `min` und `max` rem). `onPick` macht die Wörter
  * anklickbar (Leinwand: ausblenden).
@@ -50,7 +55,7 @@ export function WordCloud({
   )
 }
 
-/** Kennzahlen einer Schätzfrage in einer Zeile. */
+/** Kennzahlen einer Schätzfrage (oder der Schätzungen im Minigolf) in einer Zeile. */
 export function EstimateSummary({ stats, unit }: { stats: EstimateStats | null; unit: string | null }) {
   if (!stats) return <span>Keine Schätzungen.</span>
   const u = unit ? ` ${unit}` : ''

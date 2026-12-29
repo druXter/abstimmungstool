@@ -462,6 +462,9 @@ model LiveSession {
   // Team-Modus: ein Handy pro Team, der Spitzname ist der Teamname (LivePlayer = Team). Ändert nur Beschriftungen und
   // erlaubt LivePlayer.members - gewertet wird wie sonst.
   teamMode          Boolean        @default(false)
+  // Wertung Minigolf: Nur Fragen der Art GUESS zählen, die wenigsten Punkte gewinnen (app/lib/live.ts golfRound). Andere
+  // Fragen sind dann Umfragen; schließt teamMode aus (ein Handy pro Team ergäbe keine einzelnen Ja/Nein-Stimmen).
+  golf              Boolean        @default(false)
   // Steigt bei jedem Zustandswechsel - daran erkennen die Ansichten beim Long-Polling eine Änderung.
   version           Int            @default(0)
   createdAt         DateTime       @default(now())
@@ -505,6 +508,9 @@ enum LiveQuestionKind {
   // Rangfolge: alle Antworten in die eigene Reihenfolge bringen, Auswertung nach Borda. Quiz, wenn alle Antworten
   // isCorrect sind - dann ist ihre Position die richtige Reihenfolge (die Handys zeigen sie gemischt, rankingOrder).
   RANKING
+  // Ja/Nein mit Schätzung ("Wer hat schon mal …?"), nur in Minigolf-Runden (LiveSession.golf): selbst anonym Ja oder
+  // Nein (nur LiveQuestion.yesCount) und schätzen, wie viele Ja sagen (LiveResponse.numberValue).
+  GUESS
 }
 
 // Bild zu einer Frage. Bewusst in der Datenbank statt im Dateisystem: So ist es in der täglichen
@@ -542,6 +548,9 @@ model LiveQuestion {
   // Bild wird auf der Leinwand Stück für Stück aufgedeckt (Promi/Ort erraten), auf den Handys erst
   // ab der Auflösung gezeigt (app/lib/live.ts revealedTiles).
   imageReveal Boolean          @default(false)
+  // Nur GUESS: Zahl der Ja-Stimmen. Bewusst nur dieser Zähler - wer Ja oder Nein gesagt hat, wird nirgends gespeichert.
+  // Bis zur Auflösung zeigt ihn keine Ansicht (app/lib/live.ts guessResult), sonst verriete jeder Schritt eine Stimme.
+  yesCount    Int              @default(0)
   answers     LiveAnswer[]
   responses   LiveResponse[]
 
@@ -581,7 +590,7 @@ model LivePlayer {
 // Eine Antwort pro Person und Frage (die erste zählt, wie bei Kahoot). elapsedMs = Zeit seit
 // Fragebeginn laut Server, points = bei der Abgabe berechnete Punkte (0 bei Umfragefragen).
 // Je nach LiveQuestion.kind ist genau eines gesetzt: answerId (CHOICE), choices (MULTI, JSON-Array
-// der Antwort-IDs; RANKING: alle Antwort-IDs in der gewählten Reihenfolge), numberValue (ESTIMATE) oder text/textKey (WORDCLOUD; textKey = klein
+// der Antwort-IDs; RANKING: alle Antwort-IDs in der gewählten Reihenfolge), numberValue (ESTIMATE; GUESS: nur die Schätzung, das Ja/Nein steht bewusst nicht hier) oder text/textKey (WORDCLOUD; textKey = klein
 // geschrieben zum Zählen und Ausblenden, hidden = von der Leinwand ausgeblendet).
 model LiveResponse {
   id            String       @id @default(cuid())

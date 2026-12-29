@@ -6,12 +6,12 @@ import type { LiveView } from '../../lib/live'
 import { answerLive, saveTeamMembers, type LiveAnswerInput } from '../../live-actions'
 import { useCountdown, useLiveView } from '../use-live-view'
 import { ANSWER_STYLES, AnswerShape } from '../shapes'
-import { EstimateSummary, formatDe, QuestionImage, RankingList, WordCloud } from '../displays'
+import { EstimateSummary, formatDe, points, QuestionImage, RankingList, WordCloud } from '../displays'
 
 /**
  * Ansicht der Teilnehmenden (Handy): warten, antworten, danach das eigene Ergebnis. Je nach Art:
  * farbige Knöpfe wie auf der Leinwand (Auswahl), Knöpfe zum An-/Abwählen und Abschicken
- * (Mehrfachauswahl), der Reihe nach antippen (Rangfolge), Zahlenfeld (Schätzfrage) oder Textfeld (Wortwolke, Freitext). Die Frage steht klein
+ * (Mehrfachauswahl), der Reihe nach antippen (Rangfolge), Zahlenfeld (Schätzfrage), Ja/Nein und Zahlenfeld (Minigolf) oder Textfeld (Wortwolke, Freitext). Die Frage steht klein
  * mit, damit man auch ohne Blick nach vorn antworten kann.
  */
 export default function Player({ sessionId, initial }: { sessionId: string; initial: LiveView }) {
@@ -22,7 +22,7 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
   const [late, setLate] = useState<number | null>(null)
   const [invalid, setInvalid] = useState(false)
   // Eingaben der aktuellen Frage (Mehrfachauswahl, Zahl, Wort) - beim Fragewechsel zurückgesetzt.
-  const [draft, setDraft] = useState<{ index: number; ids: string[]; value: string; text: string }>({ index: -1, ids: [], value: '', text: '' })
+  const [draft, setDraft] = useState<{ index: number; ids: string[]; value: string; text: string; yes: boolean | null }>({ index: -1, ids: [], value: '', text: '', yes: null })
   const remaining = useCountdown(view.question?.endsAt ?? null, offset)
   const me = view.me
 
@@ -53,11 +53,12 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
   }
 
   const q = view.question
-  const current = draft.index === view.index ? draft : { index: view.index, ids: [], value: '', text: '' }
+  const current = draft.index === view.index ? draft : { index: view.index, ids: [], value: '', text: '', yes: null }
   const setCurrent = (change: Partial<typeof current>) => setDraft({ ...current, ...change })
   const answered = me.answered || sent?.index === view.index
   const myIds = me.answered ? me.answerIds : sent?.index === view.index ? sent.ids : []
   const estimateValue = Number(current.value.replace(/\s/g, '').replace(',', '.'))
+  const guessValid = /^\d+$/.test(current.value.trim()) && Number(current.value) <= view.playerCount
 
   return (
     <Shell>
@@ -65,7 +66,7 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
         <span className="font-semibold text-white truncate">{me.nickname}</span>
         <span className="flex gap-3">
           {view.index >= 0 && view.phase !== 'FINISHED' && <span>Frage {view.index + 1}/{view.questionCount}</span>}
-          {view.hasQuiz && view.phase !== 'LOBBY' && view.phase !== 'QUESTION' && <span className="tabular-nums">{me.score} Punkte</span>}
+          {view.hasQuiz && view.phase !== 'LOBBY' && view.phase !== 'QUESTION' && <span className="tabular-nums">{points(me.score)}</span>}
         </span>
       </header>
       {status === 'offline' && <p className="text-center text-amber-300 text-sm">Verbindung unterbrochen - versuche es weiter …</p>}
@@ -201,6 +202,36 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
                 </form>
               )}
 
+              {q.kind === 'GUESS' && (
+                <form onSubmit={e => { e.preventDefault(); if (current.yes !== null && guessValid) submit({ yes: current.yes, value: Number(current.value) }) }} className="space-y-5">
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm text-gray-300">Und du? Anonym - gezählt wird nur, wie viele Ja sagen.</legend>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[true, false].map(yes => (
+                        <button
+                          key={String(yes)} type="button" disabled={pending} aria-pressed={current.yes === yes} onClick={() => setCurrent({ yes })}
+                          className={`${yes ? 'bg-green-700' : 'bg-red-700'} rounded-lg py-6 text-2xl font-bold active:scale-95 transition disabled:opacity-70 ${current.yes === yes ? 'ring-4 ring-white' : current.yes === null ? '' : 'opacity-60'}`}
+                        >
+                          {yes ? 'Ja' : 'Nein'}{current.yes === yes && <span aria-hidden="true"> ✓</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <label className="block space-y-2">
+                    <span className="block text-sm text-gray-300">Wie viele von euch {view.playerCount} sagen Ja? (dich mitgezählt)</span>
+                    <input
+                      inputMode="numeric" autoComplete="off" value={current.value} onChange={e => setCurrent({ value: e.target.value })}
+                      placeholder={`0 bis ${view.playerCount}`}
+                      className="w-full rounded-lg p-4 text-2xl bg-white text-gray-900 text-center placeholder:text-gray-400"
+                    />
+                  </label>
+                  {current.value.trim() && !guessValid && <p className="text-amber-300 text-sm" role="alert">Bitte eine ganze Zahl von 0 bis {view.playerCount}.</p>}
+                  <button type="submit" disabled={pending || current.yes === null || !guessValid} className="w-full rounded-lg bg-white text-gray-900 font-bold text-lg py-3 disabled:opacity-50">
+                    Abschicken
+                  </button>
+                </form>
+              )}
+
               {(q.kind === 'WORDCLOUD' || q.kind === 'TEXT') && (
                 <form onSubmit={e => { e.preventDefault(); if (current.text.trim()) submit({ text: current.text }) }} className="space-y-3">
                   <input
@@ -218,7 +249,9 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
         )}
 
         {view.phase === 'REVEAL' && q && (
-          q.quiz ? (
+          q.kind === 'GUESS' ? (
+            <GuessOutcome guess={q.guess} answeredCount={q.answeredCount} points={me.points} answerText={me.answerText} />
+          ) : q.quiz ? (
             me.correct ? (
               <Result tone="bg-green-600" title={q.kind === 'ESTIMATE' ? 'Gut geschätzt!' : 'Richtig!'} text={`+${me.points ?? 0} Punkte`} />
             ) : (
@@ -257,14 +290,14 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
         )}
 
         {view.phase === 'LEADERBOARD' && (
-          <Center title={`Platz ${me.rank} von ${view.playerCount}`} text={`${me.score} Punkte`} />
+          <Center title={`Platz ${me.rank} von ${view.playerCount}`} text={`${points(me.score)}${view.golf ? ' - die wenigsten gewinnen' : ''}`} />
         )}
 
         {view.phase === 'FINISHED' && (
           view.hasQuiz ? (
             <div className="text-center space-y-4">
               <p className="text-4xl font-black">Platz {me.rank}</p>
-              <p className="text-xl">{me.score} Punkte</p>
+              <p className="text-xl">{points(me.score)}{view.golf && ' - die wenigsten gewinnen'}</p>
               {view.leaderboard && view.leaderboard.length > 0 && (
                 <ol className="max-w-xs mx-auto space-y-1 text-left">
                   {view.leaderboard.map(row => (
@@ -287,6 +320,22 @@ export default function Player({ sessionId, initial }: { sessionId: string; init
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <main className="min-h-[85vh] bg-gray-900 text-white px-4 py-4 flex flex-col max-w-xl mx-auto w-full rounded-none sm:rounded-lg">{children}</main>
+}
+
+/** Minigolf bei der Auflösung: wie viele Ja gesagt haben und wie weit die eigene Schätzung daneben lag. */
+function GuessOutcome({ guess, answeredCount, points: mine, answerText }: {
+  guess: NonNullable<LiveView['question']>['guess']
+  answeredCount: number
+  points: number | null
+  answerText: string | null
+}) {
+  if (!guess || guess.yes === null || mine === null) {
+    return <Center title="Zu wenige Antworten" text="Damit alle anonym bleiben, gibt es erst ab 3 Antworten ein Ergebnis. Die Frage zählt nicht." />
+  }
+  const result = `${guess.yes} von ${answeredCount} sagen Ja`
+  if (!answerText) return <Result tone="bg-red-700" title={result} text={`Keine Antwort: +${points(mine)}`} />
+  if (mine === 0) return <Result tone="bg-green-700" title="Genau getroffen!" text={`${result} - kein Punkt dazu`} />
+  return <Result tone="bg-purple-700" title={result} text={`${answerText}, also ${mine} daneben: +${points(mine)}`} />
 }
 
 /** Team-Modus, Lobby: "Wer spielt mit?" - freiwillig, steht dann neben dem Teamnamen auf der Leinwand. */

@@ -50,30 +50,32 @@ function parseNumber(raw: string): number | null {
  * bei Auswahl q<i>_a<j>/q<i>_c<j>, bei Rangfolge q<i>_a<j> und q<i>_order (diese Reihenfolge ist die Lösung), bei Freitext q<i>_a<j> (richtige Antworten), bei Schätzfragen q<i>_target/q<i>_tolerance/q<i>_unit, dazu
  * q<i>_image (neues Bild), q<i>_imageId (bisheriges behalten) bzw. q<i>_noimage, q<i>_reveal (Bild
  * aufdecken). Unvollständige
- * Fragen fallen still weg, ebenso Häkchen an leeren Antworten.
+ * Fragen fallen still weg, ebenso Häkchen an leeren Antworten. In Minigolf-Runden (`golf`) zählt nur GUESS: Alle anderen
+ * Fragen verlieren ihre Lösung und werden Umfragen; ohne Minigolf gibt es GUESS nicht.
  */
-async function parseQuestions(formData: FormData): Promise<QuestionInput[]> {
+async function parseQuestions(formData: FormData, golf: boolean): Promise<QuestionInput[]> {
   const questions: QuestionInput[] = []
   for (let i = 0; i < MAX_QUESTIONS; i++) {
     const text = formString(formData, `q${i}_text`, MAX_QUESTION_LENGTH)
     if (!text) continue
     const kind = LIVE_QUESTION_KINDS.find(k => k === formData.get(`q${i}_kind`)) ?? 'CHOICE'
+    if (kind === 'GUESS' && !golf) continue
     const answers: QuestionInput['answers'] = []
     if (kind === 'CHOICE' || kind === 'MULTI') {
       for (let j = 0; j < MAX_ANSWERS; j++) {
         const label = formString(formData, `q${i}_a${j}`, MAX_ANSWER_LENGTH)
-        if (label) answers.push({ label, isCorrect: formData.get(`q${i}_c${j}`) === 'on' })
+        if (label) answers.push({ label, isCorrect: !golf && formData.get(`q${i}_c${j}`) === 'on' })
       }
       if (answers.length < MIN_ANSWERS) continue
     } else if (kind === 'RANKING') {
       // Als Quiz sind alle Antworten "richtig" - ihre Reihenfolge ist die Lösung (isQuiz, isCorrectResponse).
-      const quiz = formData.get(`q${i}_order`) === 'on'
+      const quiz = !golf && formData.get(`q${i}_order`) === 'on'
       for (let j = 0; j < MAX_ANSWERS; j++) {
         const label = formString(formData, `q${i}_a${j}`, MAX_ANSWER_LENGTH)
         if (label) answers.push({ label, isCorrect: quiz })
       }
       if (answers.length < MIN_ANSWERS) continue
-    } else if (kind === 'TEXT') {
+    } else if (kind === 'TEXT' && !golf) {
       // Alle eingetragenen Antworten sind richtig (Schreibweisen); keine = offene Frage ohne Punkte.
       for (let j = 0; j < MAX_ANSWERS; j++) {
         const label = formString(formData, `q${i}_a${j}`, MAX_ANSWER_LENGTH)
@@ -81,7 +83,7 @@ async function parseQuestions(formData: FormData): Promise<QuestionInput[]> {
       }
     }
     const time = Number.parseInt(formString(formData, `q${i}_time`, 5), 10)
-    const target = kind === 'ESTIMATE' ? parseNumber(formString(formData, `q${i}_target`, 30)) : null
+    const target = kind === 'ESTIMATE' && !golf ? parseNumber(formString(formData, `q${i}_target`, 30)) : null
     const tolerance = target !== null ? parseNumber(formString(formData, `q${i}_tolerance`, 30)) : null
     const noImage = formData.get(`q${i}_noimage`) === 'on'
     questions.push({
@@ -128,17 +130,24 @@ async function manageableSession(sessionId: string, required: LiveLevel = 'moder
   return session
 }
 
+/** Spielart aus dem Formular (app/live/round-editor.tsx). Minigolf schließt den Team-Modus aus (schema.prisma LiveSession.golf). */
+function roundMode(formData: FormData): { golf: boolean; teamMode: boolean } {
+  const golf = formData.get('golf') === 'on'
+  return { golf, teamMode: !golf && formData.get('teamMode') === 'on' }
+}
+
 export async function createLive(formData: FormData) {
   const user = await requireUser('/live/neu')
   if (!canCreatePolls(user)) return
 
   const title = formString(formData, 'title', MAX_TITLE_LENGTH)
-  const questions = await parseQuestions(formData)
+  const mode = roundMode(formData)
+  const questions = await parseQuestions(formData, mode.golf)
   if (!title || questions.length === 0) redirect('/live/neu?fehler=leer')
 
   const pin = await freePin()
   const session = await prisma.$transaction(async tx => {
-    const created = await tx.liveSession.create({ data: { title, ownerId: user.id, pin, teamMode: formData.get('teamMode') === 'on' } })
+    const created = await tx.liveSession.create({ data: { title, ownerId: user.id, pin, ...mode } })
     await writeQuestions(tx, created.id, questions)
     return created
   }, { timeout: 20_000 })
@@ -151,7 +160,8 @@ export async function updateLive(formData: FormData) {
   if (!session) return
 
   const title = formString(formData, 'title', MAX_TITLE_LENGTH)
-  const questions = await parseQuestions(formData)
+  const mode = roundMode(formData)
+  const questions = await parseQuestions(formData, mode.golf)
   if (!title || questions.length === 0) redirect(`/live/${session.id}/bearbeiten?fehler=leer`)
   if (await prisma.liveResponse.count({ where: { question: { sessionId: session.id } } })) {
     redirect(`/live/${session.id}/verwalten?fehler=gespielt`)
@@ -160,7 +170,7 @@ export async function updateLive(formData: FormData) {
   await prisma.$transaction(async tx => {
     await tx.liveQuestion.deleteMany({ where: { sessionId: session.id } })
     await writeQuestions(tx, session.id, questions)
-    await tx.liveSession.update({ where: { id: session.id }, data: { title, teamMode: formData.get('teamMode') === 'on', version: { increment: 1 } } })
+    await tx.liveSession.update({ where: { id: session.id }, data: { title, ...mode, version: { increment: 1 } } })
   }, { timeout: 20_000 })
   await deleteUnusedImages(session.id)
   notifyLive(session.id)
@@ -168,7 +178,7 @@ export async function updateLive(formData: FormData) {
 }
 
 /**
- * Runde duplizieren (wie duplicatePoll): Fragen, Bilder und Team-Modus in eine neue Runde des angemeldeten Kontos, ohne
+ * Runde duplizieren (wie duplicatePoll): Fragen, Bilder und Spielart (Team-Modus, Minigolf) in eine neue Runde des angemeldeten Kontos, ohne
  * Teilnehmende, Antworten, geteilte Konten und Bildschirm-Link - danach gleich in den Editor, zum Abwandeln.
  */
 export async function copyLive(formData: FormData) {
@@ -179,7 +189,7 @@ export async function copyLive(formData: FormData) {
   const pin = await freePin()
   const copy = await prisma.$transaction(async tx => {
     const created = await tx.liveSession.create({
-      data: { title: `${source.title} (Kopie)`.slice(0, MAX_TITLE_LENGTH), ownerId: user.id, pin, teamMode: source.teamMode }
+      data: { title: `${source.title} (Kopie)`.slice(0, MAX_TITLE_LENGTH), ownerId: user.id, pin, teamMode: source.teamMode, golf: source.golf }
     })
     const questions = await tx.liveQuestion.findMany({
       where: { sessionId: source.id },
@@ -232,6 +242,8 @@ export async function resetLive(formData: FormData) {
 
   await prisma.$transaction([
     prisma.livePlayer.deleteMany({ where: { sessionId: session.id } }),
+    // Die Ja-Stimmen hängen an der Frage, nicht an den Teilnehmenden.
+    prisma.liveQuestion.updateMany({ where: { sessionId: session.id }, data: { yesCount: 0 } }),
     prisma.liveSession.update({
       where: { id: session.id },
       data: {
@@ -418,8 +430,8 @@ export async function saveTeamMembers(sessionId: string, members: string): Promi
 export type AnswerResult = { ok: true } | { ok: false; reason: 'gone' | 'late' | 'invalid' }
 
 /** Was das Handy je nach Frageart schickt. */
-export type LiveAnswerInput = { answerId?: string; answerIds?: string[]; value?: number; text?: string }
-// answerIds: MULTI die gewählten, RANKING alle in der gewählten Reihenfolge.
+export type LiveAnswerInput = { answerId?: string; answerIds?: string[]; value?: number; text?: string; yes?: boolean }
+// answerIds: MULTI die gewählten, RANKING alle in der gewählten Reihenfolge. GUESS: yes und value (die Schätzung).
 
 /**
  * Antwort auf die aktuelle Frage. Die erste zählt (wie bei Kahoot); die Zeit misst der Server
@@ -429,6 +441,8 @@ export type LiveAnswerInput = { answerId?: string; answerIds?: string[]; value?:
  * - ESTIMATE: Nähe zum richtigen Wert (estimatePoints)
  * - TEXT: Schnelligkeit, wenn die Antwort zu einer richtigen passt (textMatches)
  * - WORDCLOUD: nie Punkte
+ * - GUESS: erst nach der Auflösung berechnet (guessResult). Das eigene Ja oder Nein geht nur in den Zähler der Frage
+ *   und wird nie bei der Antwort gespeichert.
  */
 export async function answerLive(sessionId: string, index: number, input: LiveAnswerInput): Promise<AnswerResult> {
   if (typeof sessionId !== 'string' || !Number.isInteger(index) || typeof input !== 'object' || input === null) return { ok: false, reason: 'invalid' }
@@ -476,6 +490,14 @@ export async function answerLive(sessionId: string, index: number, input: LiveAn
       data = { numberValue: input.value }
       break
     }
+    case 'GUESS': {
+      // Mehr Ja-Stimmen als Teilnehmende gibt es nicht - ein Tippfehler (55 statt 5) träfe sonst alle ohne Antwort mit.
+      const value = input.value
+      if (typeof input.yes !== 'boolean' || typeof value !== 'number' || !Number.isInteger(value) || value < 0) return { ok: false, reason: 'invalid' }
+      if (value > await prisma.livePlayer.count({ where: { sessionId } })) return { ok: false, reason: 'invalid' }
+      data = { numberValue: value }
+      break
+    }
     case 'WORDCLOUD':
     case 'TEXT': {
       const word = typeof input.text === 'string' ? (question.kind === 'TEXT' ? cleanTextAnswer : cleanWord)(input.text) : null
@@ -486,13 +508,17 @@ export async function answerLive(sessionId: string, index: number, input: LiveAn
   }
 
   let points = 0
-  if (isQuiz(question)) {
+  if (isQuiz(question) && question.kind !== 'GUESS') {
     if (question.kind === 'ESTIMATE') points = estimatePoints(data.numberValue as number, question.target!, question.tolerance)
     else points = pointsFor(isCorrectResponse(question, { answerId: data.answerId ?? null, choices: data.choices ?? null, numberValue: null, text: data.text ?? null, judgedCorrect: null }), elapsedMs, question.timeLimit)
   }
 
   try {
-    await prisma.liveResponse.create({ data: { ...data, questionId: question.id, playerId: player.id, elapsedMs, points } })
+    // Zusammen, damit ein Doppelklick nicht zweimal Ja zählt: Scheitert die Antwort (P2002), zählt auch das Ja nicht.
+    await prisma.$transaction([
+      prisma.liveResponse.create({ data: { ...data, questionId: question.id, playerId: player.id, elapsedMs, points } }),
+      ...(question.kind === 'GUESS' && input.yes === true ? [prisma.liveQuestion.update({ where: { id: question.id }, data: { yesCount: { increment: 1 } } })] : [])
+    ])
   } catch (error) {
     // Schon geantwortet (Doppelklick, zweiter Tab) - die erste Antwort bleibt.
     if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error

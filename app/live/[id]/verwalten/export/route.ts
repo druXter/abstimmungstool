@@ -1,7 +1,7 @@
 import { csvResponse } from 'suite-kit/web'
 import { prisma } from '../../../../lib/prisma'
 import { getCurrentUser } from '../../../../lib/auth'
-import { describeResponse, formatNumber, getLiveLevel, isCorrectResponse, LIVE_KIND_LABELS, loadLiveResults } from '../../../../lib/live'
+import { describeResponse, formatNumber, getLiveLevel, guessPoints, isCorrectResponse, LIVE_KIND_LABELS, loadLiveResults } from '../../../../lib/live'
 
 
 /**
@@ -39,6 +39,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `Median: ${formatNumber(q.estimate.median)}${unit}`, String(q.estimate.count), ''])
         rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `Durchschnitt: ${formatNumber(q.estimate.mean)}${unit}`, String(q.estimate.count), ''])
       }
+    } else if (q.kind === 'GUESS') {
+      // Nur die Summen - wer Ja oder Nein gesagt hat, ist nirgends gespeichert. Ohne Ergebnis: läuft noch oder zu wenige Antworten.
+      if (q.guess && q.guess.yes !== null) {
+        rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], 'Ja', String(q.guess.yes), ''])
+        rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], 'Nein', String(Math.max(q.guess.answered - q.guess.yes, 0)), ''])
+      } else rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], 'kein Ergebnis', '', ''])
     } else if (q.kind === 'TEXT') {
       for (const a of q.answers.filter(a => a.isCorrect)) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], `richtig: ${a.label}`, '', 'ja'])
       for (const w of q.textAnswers) rows.push([nr, q.text, LIVE_KIND_LABELS[q.kind], w.text, String(w.count), w.correct ? (w.judged ? 'ja (gewertet)' : 'ja') : ''])
@@ -56,7 +62,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     for (const r of [...q.responses].sort((a, b) => a.player.nickname.localeCompare(b.player.nickname, 'de'))) {
       rows.push([
         r.player.nickname, String(i + 1), q.text, describeResponse(q, r),
-        q.quiz ? (isCorrectResponse(q, r) ? 'ja' : 'nein') : '', String(r.points),
+        q.quiz && q.kind !== 'GUESS' ? (isCorrectResponse(q, r) ? 'ja' : 'nein') : '', q.kind === 'GUESS' ? String(guessPoints(q.guess, r.playerId) ?? '') : String(r.points),
         (r.elapsedMs / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }), r.hidden ? 'ja' : ''
       ])
     }

@@ -5,8 +5,7 @@ import { getCurrentUser } from '../../../lib/auth'
 import { getLiveLevel } from '../../../lib/live'
 import { canCreatePolls } from '../../../lib/permissions'
 import { updateLive } from '../../../live-actions'
-import QuestionsEditor from '../../questions-editor'
-import TeamModeField from '../../team-mode-field'
+import RoundEditor from '../../round-editor'
 import { ButtonLink, inputClass, labelClass, SubmitButton, Notice } from '../../../ui/kit'
 import LiveFrame from '../live-frame'
 
@@ -45,8 +44,9 @@ export default async function EditLivePage({ params, searchParams }: { params: P
             <label htmlFor="live-title" className={labelClass}>Titel</label>
             <input id="live-title" name="title" required maxLength={200} defaultValue={session.title} className={inputClass} />
           </div>
-          <TeamModeField checked={session.teamMode} />
-          <QuestionsEditor
+          <RoundEditor
+            teamMode={session.teamMode}
+            golf={session.golf}
             ai={user && canCreatePolls(user) ? aiConfigured() : null}
             initial={session.questions.map(q => ({
               text: q.text,
