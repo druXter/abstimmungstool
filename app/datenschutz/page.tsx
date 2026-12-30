@@ -2,7 +2,7 @@
 import Link from 'next/link'
 
 // ENTWURF: Beschreibt, was dieses Tool tatsächlich speichert und verarbeitet (Stand: Konten/
-// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25; Live-Runden als Minigolf samt Warteliste, 2026-12-29). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
+// Föderation, Teilnehmendenkonten aus rsvp-app, alle Stimmmodi COOKIE/LINK/EMAIL/ACCOUNT/RSVP, Live-Runden und Fragebögen auch eingebettet, 2026-10-14; KI-Zusammenfassung über OpenAI, 2026-11-02; Sicherheitsprüfung, 2026-11-14; Termin-Bestätigung mit rsvp-app, 2026-11-15; Live-Ticker, 2026-12-11; Live-Runden mit Team-Modus, KI-Fragen und Ton, 2026-12-22; Teilnehmendenkonten auch aus dem Tool Konto, 2026-12-25; Live-Runden als Minigolf samt Warteliste, 2026-12-29; Stand für „Mein Konto“ in rsvp-app, 2026-12-30). Er ersetzt keine Rechtsberatung - vor dem Einsatz mit
 // Externen bitte einmal juristisch/durch die Datenschutzbeauftragten prüfen lassen und
 // bei jeder Änderung der Datenverarbeitung (neue Felder, neue Verbindungen zu anderen
 // Tools der Suite, Speicherfristen) mitpflegen.
@@ -155,7 +155,9 @@ export default function DatenschutzPage() {
             Anwendung <em>rsvp-app</em> als zugesagt bestätigt sind (&quot;eine Stimme pro Person&quot;). Dann
             speichern wir statt der zufälligen Kennung die <strong>von rsvp-app bestätigte E-Mail-Adresse</strong>
             zusammen mit deiner Stimme. Hast du deine Zusage später zurückgezogen, meldet rsvp-app das, und deine
-            Stimme wird entfernt.
+            Stimme wird entfernt. Damit &quot;Mein Konto&quot; dir offene Abstimmungen zeigen kann, fragt rsvp-app mit dieser
+            Adresse nach, ob die Abstimmung noch läuft und ob du schon abgestimmt hast; wofür du gestimmt hast, teilen wir
+            dabei nicht mit, und die Anfrage speichern wir nicht.
           </p>
           <p className="mt-2">
             Ebenso kann eine Abstimmung <strong>nur mit Konto</strong> möglich sein. Dann speichern wir zu deiner

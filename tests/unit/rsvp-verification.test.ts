@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  signPollDateMessage, signResultWebhookPayload, signTypedRsvpMessage, verifyRsvpSurveyToken, verifyRsvpToken,
+  signPollDateMessage, signResultWebhookPayload, signTypedRsvpMessage, verifyPollStatusRequest, verifyRsvpSurveyToken, verifyRsvpToken,
   verifyRsvpWebhookPayload, verifyTypedRsvpMessage
 } from '../../app/lib/rsvp-verification'
 
@@ -45,6 +45,12 @@ describe('feste Prüfnachrichten (gleich im Unit-Test von rsvp-app, tests/unit/p
       eventId: 'event-1', pollId: 'poll-1', pollTitle: 'Wohin?', winners: [{ label: 'Kino', votes: 2 }],
       closedAt: '2026-09-01T18:00:00.000Z', quorumMet: true, unit: 'votes'
     })).toBe('eyJ0eXAiOiJwb2xsLXJlc3VsdCIsImF1ZCI6Imh0dHBzOi8vcnN2cC5leGFtcGxlLnRlc3QiLCJldmVudElkIjoiZXZlbnQtMSIsInBvbGxJZCI6InBvbGwtMSIsInBvbGxUaXRsZSI6IldvaGluPyIsIndpbm5lcnMiOlt7ImxhYmVsIjoiS2lubyIsInZvdGVzIjoyfV0sImNsb3NlZEF0IjoiMjAyNi0wOS0wMVQxODowMDowMC4wMDBaIiwicXVvcnVtTWV0Ijp0cnVlLCJ1bml0Ijoidm90ZXMiLCJpYXQiOjE3OTI4MzYwMDAsImV4cCI6MTc5MjgzNjYwMH0.kq-1tB0Vzwh9K7oe8nEmhT7lPNGpYw2Rp05LXNTKDMU')
+  })
+
+  it('Frage nach dem Stand von rsvp-app wird angenommen', () => {
+    vi.useFakeTimers({ now: AT })
+    const FIXED_STATUS = 'eyJ0eXAiOiJwb2xsLXN0YXR1cyIsImF1ZCI6Imh0dHBzOi8vdm90ZS5leGFtcGxlLnRlc3QiLCJlbWFpbCI6ImFubmFAZXhhbXBsZS50ZXN0IiwicG9sbElkIjoicG9sbC0xIiwiZXZlbnRJZCI6ImV2ZW50LTEiLCJpYXQiOjE3OTI4MzYwMDAsImV4cCI6MTc5MjgzNjA2MH0.58l_i0tTADquG29llylhDCtx2kiMhJ7MTvbfdgaB4x0'
+    expect(verifyPollStatusRequest(FIXED_STATUS)).toEqual({ email: 'anna@example.test', pollId: 'poll-1', eventId: 'event-1' })
   })
 
   it('Klick-Token von rsvp-app wird angenommen', () => {
@@ -95,6 +101,25 @@ describe('verifyRsvpWebhookPayload (Zu-/Absage)', () => {
 
   it('ein Klick-Token gilt nie als Zu-/Absage-Meldung', () => {
     expect(verifyRsvpWebhookPayload(sign(access()))).toBeNull()
+  })
+})
+
+describe('verifyPollStatusRequest (Stand für „Mein Konto“)', () => {
+  const status = (overrides: Record<string, unknown> = {}) => access({ typ: 'poll-status', attending: undefined, exp: now() + 60, ...overrides })
+
+  it('Positivkontrolle; ohne Adresse erlaubt, höchstens 5 Minuten gültig', () => {
+    expect(verifyPollStatusRequest(sign(status()))).toEqual({ email: 'anna@example.test', pollId: 'poll-1', eventId: 'event-1' })
+    expect(verifyPollStatusRequest(sign(status({ email: null })))).toEqual({ email: null, pollId: 'poll-1', eventId: 'event-1' })
+    expect(verifyPollStatusRequest(sign(status({ exp: now() + 6 * 60 })))).toBeNull()
+  })
+
+  it('kaputte Felder, andere Art, anderer Empfänger, anderes Secret', () => {
+    for (const bad of [{ email: undefined }, { email: '' }, { email: 5 }, { pollId: '../x' }, { eventId: undefined }, { aud: RSVP }]) {
+      expect(verifyPollStatusRequest(sign(status(bad))), JSON.stringify(bad)).toBeNull()
+    }
+    expect(verifyPollStatusRequest(sign(access()))).toBeNull()
+    expect(verifyRsvpToken(sign(status({ attending: true })), 'poll-1')).toBeNull()
+    expect(verifyPollStatusRequest(sign(status(), 'anderes-secret'))).toBeNull()
   })
 })
 

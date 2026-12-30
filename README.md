@@ -336,6 +336,12 @@ Von rsvp-app an dieses Tool (`app/lib/rsvp-verification.ts`):
   Minuten gültig): `pollId`, `eventId`, `eventTitle`, `owner: { rsvpUserId, toolUserId|null }` (Event-Owner dort und,
   falls über den Verbund verknüpft, sein Konto hier). Antwort `{ ok, state: "linked" | "pending" | "not-needed" }`;
   rsvp-app speichert den Link in jedem Fall.
+* **`poll-status`** - Nachfrage für „Mein Konto“ (`POST /api/rsvp-poll-status`, höchstens 5 Minuten gültig): `pollId`,
+  `eventId`, `email` (oder `null`, wenn rsvp-app für die Person nicht einstehen kann). Antwort `{ open, closesAt, voted }`,
+  bewusst **ohne Titel und Ergebnis**; ändert nichts und merkt auch keinen Termin vor. `voted` steht nur im Modus `RSVP`
+  für den gebundenen Termin, sonst `null`. Über einen anderen Termin, ohne Adresse, bei erreichter Höchstzahl, nach dem
+  Ende und bei Sitzungen heißt es `open: false`. rsvp-app zeigt damit offene Abstimmungen in der Übersicht von Konto und
+  dessen App.
 * **Bindung an einen Termin** (`Poll.rsvpEventId`, `app/lib/rsvp-binding.ts`): Den Abstimmungs-Link trägt in rsvp-app
   die Verwaltung des Termins frei ein - zugestimmt hat damit nicht, wem die Abstimmung gehört. Gebunden wird deshalb
   nur eine Abstimmung im Modus `RSVP` (nie eine in einem anderen Modus oder einer Sitzung - Meldungen dafür werden

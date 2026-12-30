@@ -18,6 +18,8 @@ import { baseUrl } from './base-url'
  *   verschickt, sobald sich eine Zu-/Absage ändert - deckt den Fall ab, dass eine bereits abgegebene Stimme entfernt
  *   werden muss, obwohl die Person die Abstimmung selbst nie wieder aufruft.
  *   Beide gelten nur für den Termin, an den die Abstimmung gebunden ist (Poll.rsvpEventId, app/lib/rsvp-binding.ts).
+ * - `poll-status` (POST an /api/rsvp-poll-status): `email` oder null, `pollId`, `eventId`. Fragt nur, ob noch abgestimmt
+ *   werden kann und ob die Person schon hat - für offene Abstimmungen unter „Mein Konto“.
  * - `survey-access`, `assembly-*` (Fragebogen, Sitzungen).
  * An rsvp-app: `poll-result`, `poll-date-status`, `poll-date-set`, `assembly-*`.
  *
@@ -176,4 +178,21 @@ export function verifyPollLink(token: string | undefined | null): PollLinkMessag
   const id = (value: unknown) => value === null || (typeof value === 'string' && LINK_ID.test(value))
   if (!id(rsvpUserId) || !id(toolUserId)) return null
   return { pollId, eventId, eventTitle: singleLine(eventTitle).slice(0, 200), owner: { rsvpUserId: rsvpUserId as string | null, toolUserId: toolUserId as string | null } }
+}
+
+export type PollStatusRequest = { pollId: string; eventId: string; email: string | null }
+
+/**
+ * Anfrage von rsvp-app (`poll-status`, POST /api/rsvp-poll-status): Ist die Abstimmung offen, und hat diese Adresse schon
+ * abgestimmt? `email` ist null, wenn rsvp-app für die Person nicht einstehen kann (kein bestätigtes Konto, keine Zusage in
+ * einer Reihe). Höchstens 5 Minuten gültig. null bei jedem Problem.
+ */
+export function verifyPollStatusRequest(token: string | undefined | null): PollStatusRequest | null {
+  const payload = verifyFromRsvp(token, 'poll-status', 5 * 60)
+  if (!payload) return null
+  const { pollId, eventId, email } = payload
+  if (typeof pollId !== 'string' || !LINK_ID.test(pollId)) return null
+  if (typeof eventId !== 'string' || !LINK_ID.test(eventId)) return null
+  if (email !== null && (typeof email !== 'string' || !email || email.length > 320)) return null
+  return { pollId, eventId, email: email === null ? null : (email as string).toLowerCase() }
 }
